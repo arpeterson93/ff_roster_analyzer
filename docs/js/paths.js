@@ -61,7 +61,8 @@ export function decodePaths(raw) {
 // consistent with every pick except `exceptGame` (so a picked game can still
 // show what its own other side would have meant).
 export function conditionMask(sim, picks, exceptGame = -1) {
-  const mask = new Uint8Array(sim.n).fill(1);
+  // sim.base (optional) is a pre-filter, e.g. the points-for scenario, that every pick narrows further.
+  const mask = sim.base ? Uint8Array.from(sim.base) : new Uint8Array(sim.n).fill(1);
   picks.forEach((side, g) => {
     if (g === exceptGame) return;
     const want = side === "home" ? 1 : 0;
@@ -208,6 +209,62 @@ export function winsLadder(sim, teamId, mask) {
     });
 }
 
+// ---- points-for scenarios ----
+// A team's average score over its remaining games in each sim (final PF minus
+// what it has now, per game left). Null when the build has no PF or no games left.
+export function restAvgPf(sim, teamId) {
+  if (!sim.pf) return null;
+  const games = sim.games.filter((g) => g.home === teamId || g.away === teamId).length;
+  if (!games) return null;
+  const pf = sim.pf.get(teamId), base = sim.basePf.get(teamId);
+  const avg = new Float32Array(sim.n);
+  for (let i = 0; i < sim.n; i++) avg[i] = (pf[i] - base) / games;
+  return { avg, games };
+}
+
+// Mask of sims where `teamId` averages at least / at most `thr` points a game from here on.
+export function pfFilterMask(sim, teamId, mode, thr) {
+  const r = restAvgPf(sim, teamId);
+  if (!r || (mode !== "atleast" && mode !== "atmost") || !Number.isFinite(thr)) return null;
+  const mask = new Uint8Array(sim.n);
+  for (let i = 0; i < sim.n; i++) mask[i] = mode === "atleast" ? (r.avg[i] >= thr ? 1 : 0) : (r.avg[i] <= thr ? 1 : 0);
+  return mask;
+}
+
+// Playoff/bye odds by rest-of-season scoring average, in `step`-point buckets, over a mask.
+export function pfAvgLadder(sim, teamId, mask, step = 5) {
+  const r = restAvgPf(sim, teamId);
+  if (!r) return [];
+  const seeds = sim.seeds.get(teamId);
+  const buckets = new Map();
+  let total = 0;
+  for (let i = 0; i < sim.n; i++) {
+    if (!mask[i]) continue;
+    total++;
+    const lo = Math.floor(r.avg[i] / step) * step;
+    let b = buckets.get(lo);
+    if (!b) buckets.set(lo, (b = { n: 0, dist: new Array(sim.playoffCount + 1).fill(0) }));
+    b.n++;
+    b.dist[seeds[i]]++;
+  }
+  return [...buckets.entries()]
+    .sort((a, b) => a[0] - b[0])
+    .map(([lo, b]) => {
+      let bye = 0;
+      for (let s = 1; s <= sim.byeSeeds; s++) bye += b.dist[s];
+      return { lo, hi: lo + step, n: b.n, share: b.n / total, playoff: 1 - b.dist[0] / b.n, bye: bye / b.n, dist: b.dist.map((c) => c / b.n) };
+    });
+}
+
+// Median rest-of-season average over a mask (null if nothing matches).
+export function pfAvgMedian(sim, teamId, mask) {
+  const r = restAvgPf(sim, teamId);
+  if (!r) return null;
+  const v = [];
+  for (let i = 0; i < sim.n; i++) if (mask[i]) v.push(r.avg[i]);
+  return v.length ? summarize(v).p50 : null;
+}
+
 // The points-for race for the LAST seed. Where that seed goes to the most
 // points scored among everyone outside the other seeds, the bar a team must
 // clear is different in every sim (it depends on who ends up in seeds 1..N-1).
@@ -292,27 +349,36 @@ function distBar(dist, height = 18) {
 const stateBySlug = new Map();
 
 export function renderPaths(container, data, slug, { teamId } = {}) {
-  const sim = decodePaths(data.simPaths);
-  if (!sim) {
+  const simAll = decodePaths(data.simPaths);
+  if (!simAll) {
     container.innerHTML = `<div class="card"><h2>Playoff paths</h2><p class="muted">No simulation paths in this build yet - they appear after the next data refresh.</p></div>`;
     return;
   }
-  const st = stateBySlug.get(slug) || { teamId: null, metric: "playoff", sortBy: "swing", picks: new Map() };
+  const st = stateBySlug.get(slug) || { teamId: null, metric: "playoff", sortBy: "swing", picks: new Map(), pfMode: "off", pfThr: null };
   stateBySlug.set(slug, st);
   if (teamId !== undefined && teamId !== null) st.teamId = teamId;
-  if (st.teamId === null || !sim.seeds.has(st.teamId)) {
+  if (st.teamId === null || !simAll.seeds.has(st.teamId)) {
     const yours = getYourTeam(slug);
-    st.teamId = sim.seeds.has(yours) ? yours : sim.teamIds[0];
+    st.teamId = simAll.seeds.has(yours) ? yours : simAll.teamIds[0];
   }
 
   const teamName = (id) => {
     const t = data.teamsById.get(id);
     return t ? teamLabel(t) : String(id);
   };
-  const teamOrder = data.standings.slice().sort((a, b) => (a.seed ?? 99) - (b.seed ?? 99)).map((s) => s.team_id).filter((id) => sim.seeds.has(id));
+  const teamOrder = data.standings.slice().sort((a, b) => (a.seed ?? 99) - (b.seed ?? 99)).map((s) => s.team_id).filter((id) => simAll.seeds.has(id));
 
   const draw = () => {
     const tid = st.teamId;
+    // Points-for scenario: narrows the sims to those where this team averages >= / <= a score from here on.
+    // Everything below reads `sim`, which carries that filter as its base mask, so picks and the PF scenario combine.
+    const rest = restAvgPf(simAll, tid);
+    const pfMask = rest ? pfFilterMask(simAll, tid, st.pfMode, st.pfThr) : null;
+    const sim = pfMask ? { ...simAll, base: pfMask } : simAll;
+    const picksOnly = conditionMask(simAll, st.picks).mask;
+    const pfLadder = rest ? pfAvgLadder(simAll, tid, picksOnly) : [];
+    const medAvg = rest ? pfAvgMedian(simAll, tid, picksOnly) : null;
+    const pfLabel = pfMask ? `${escapeHtml(teamName(tid))} averages${st.pfMode === "atleast" ? "at least" : "at most"} ${fmt(st.pfThr, 1)} a game` : "";
     const metricLabel = st.metric === "bye" ? "Bye" : "Playoff";
     const { mask, count } = conditionMask(sim, st.picks);
     const odds = teamOdds(sim, tid, mask);
@@ -465,22 +531,34 @@ export function renderPaths(container, data, slug, { teamId } = {}) {
             <select id="paths-metric"><option value="playoff" ${st.metric === "playoff" ? "selected" : ""}>Making playoffs</option><option value="bye" ${st.metric === "bye" ? "selected" : ""}>Getting a bye</option></select></div>
           <div class="filter-group"><span class="filter-label">Order games</span>
             <select id="paths-sort"><option value="swing" ${st.sortBy === "swing" ? "selected" : ""}>Biggest swing</option><option value="week" ${st.sortBy === "week" ? "selected" : ""}>By week</option></select></div>
+          ${rest ? `<div class="filter-group"><span class="filter-label" title="What if this team averages this many points a game for the rest of the season? Combines with the game picks below.">Avg points/game from here</span>
+            <span><select id="paths-pfmode"><option value="off" ${st.pfMode === "off" ? "selected" : ""}>Any</option><option value="atleast" ${st.pfMode === "atleast" ? "selected" : ""}>At least</option><option value="atmost" ${st.pfMode === "atmost" ? "selected" : ""}>At most</option></select>
+            ${st.pfMode !== "off" ? `<input type="number" id="paths-pfthr" step="1" min="0" max="300" value="${Number.isFinite(st.pfThr) ? st.pfThr : ""}" style="width:5em">` : ""}</span></div>` : ""}
         </div>
         ${count === 0
-          ? `<p class="muted">No simulations match that combination of results - clear a pick.</p>`
+          ? `<p class="muted">No simulations match that combination of results - clear a pick or loosen the points threshold.</p>`
           : `<div class="path-headline">
               <div><div class="path-big">${pct(odds.playoff)}</div><div class="muted small">make playoffs</div></div>
               <div><div class="path-big">${pct(odds.bye)}</div><div class="muted small">get a bye</div></div>
               <div class="path-dist">${distBar(odds.dist, 22)}<div class="muted small">Seed distribution (grey = out)</div></div>
             </div>
             <p class="small">${needLine}</p>${mustStrip}`}
-        <p class="small muted">${st.picks.size
-          ? `Scenario: ${pickList} - <strong>${count.toLocaleString()}</strong> of ${sim.n.toLocaleString()} sims match. <a href="#" id="paths-clear">Clear picks</a>`
-          : `All ${sim.n.toLocaleString()} sims. Tap a team below to assume it wins that game.`}
+        <p class="small muted">${st.picks.size || pfMask
+          ? `Scenario: ${[pickList, pfLabel].filter(Boolean).join(" · ")} - <strong>${count.toLocaleString()}</strong> of ${sim.n.toLocaleString()} sims match. <a href="#" id="paths-clear">Clear scenario</a>`
+          : `All ${sim.n.toLocaleString()} sims. Tap a team below to assume it wins that game${rest ? ", or set an average points/game above" : ""}.`}
           ${lowSample ? `<span class="seed-down"> Few sims match - treat these odds as rough.</span>` : ""}</p>
       </div>
 
       ${pfCard}
+
+      ${pfLadder.length ? `<div class="card">
+        <h2>Scoring pace needed <span class="muted small">(average points per game over ${escapeHtml(teamName(tid))}'s last ${rest.games} game${rest.games === 1 ? "" : "s"}${st.picks.size ? ", with your game picks applied" : ""})</span></h2>
+        <p class="small">The sim has ${escapeHtml(teamName(tid))} averaging about <strong>${fmt(medAvg, 1)}</strong> from here. Playoff odds in each scoring range, across the sims that land there:</p>
+        <div class="table-wrap"><table class="path-ladder"><thead><tr><th>Avg pts/game</th><th>Likelihood</th><th>Playoffs</th><th>Bye</th><th>Seed mix</th><th></th></tr></thead><tbody>${pfLadder
+          .filter((r) => r.share >= 0.005 && r.n >= 5)
+          .map((r) => `<tr><td><strong>${r.lo}-${r.hi}</strong></td><td>${pct(r.share)}</td><td style="background:${colorForRatio(r.playoff)}33;">${pct(r.playoff)}</td><td>${pct(r.bye)}</td><td>${distBar(r.dist, 14)}</td><td><a href="#" class="paths-pfset" data-thr="${r.lo}">${r.lo}+</a></td></tr>`).join("")}</tbody></table></div>
+        <p class="small muted">Higher scoring also tends to win more games, so these odds include the extra wins that come with the points. Tap a row's link to apply its lower bound as an "at least" scenario above.</p>
+      </div>` : ""}
 
       <div class="card">
         <h2>Who to root for <span class="muted small">(${metricLabel.toLowerCase()} odds for ${escapeHtml(teamName(tid))} if each side wins, and the change from now · ★ = root for · MUST = missing it leaves ${pct(Math.max(MUST_ABS, MUST_REL * (baseline ?? 0)))} or less)</span></h2>
@@ -495,11 +573,20 @@ export function renderPaths(container, data, slug, { teamId } = {}) {
         <p class="small muted">Uses the sim's tiebreaks (wins, then points scored); real seeding also looks at head-to-head and points against, so razor-thin calls can differ.</p>
       </div>`;
 
-    container.querySelector("#paths-team").addEventListener("change", (e) => { st.teamId = Number(e.target.value); draw(); });
+    container.querySelector("#paths-team").addEventListener("change", (e) => { st.teamId = Number(e.target.value); st.pfMode = "off"; st.pfThr = null; draw(); });
+    const pfModeSel = container.querySelector("#paths-pfmode");
+    if (pfModeSel) pfModeSel.addEventListener("change", (e) => {
+      st.pfMode = e.target.value;
+      if (st.pfMode !== "off" && !Number.isFinite(st.pfThr)) st.pfThr = medAvg === null ? 100 : Math.round(medAvg);
+      draw();
+    });
+    const pfThrIn = container.querySelector("#paths-pfthr");
+    if (pfThrIn) pfThrIn.addEventListener("change", (e) => { const v = parseFloat(e.target.value); st.pfThr = Number.isFinite(v) ? v : null; if (st.pfThr === null) st.pfMode = "off"; draw(); });
+    container.querySelectorAll(".paths-pfset").forEach((a) => a.addEventListener("click", (e) => { e.preventDefault(); st.pfMode = "atleast"; st.pfThr = Number(a.dataset.thr); draw(); }));
     container.querySelector("#paths-metric").addEventListener("change", (e) => { st.metric = e.target.value; draw(); });
     container.querySelector("#paths-sort").addEventListener("change", (e) => { st.sortBy = e.target.value; draw(); });
     const clear = container.querySelector("#paths-clear");
-    if (clear) clear.addEventListener("click", (e) => { e.preventDefault(); st.picks.clear(); draw(); });
+    if (clear) clear.addEventListener("click", (e) => { e.preventDefault(); st.picks.clear(); st.pfMode = "off"; st.pfThr = null; draw(); });
     container.querySelectorAll(".path-side").forEach((btn) => {
       btn.addEventListener("click", () => {
         const gi = Number(btn.dataset.game), side = btn.dataset.side;
