@@ -35,7 +35,7 @@ function makeOddsContext(data) {
       if (inputs === undefined) {
         try {
           inputs = window.FFOdds
-            ? window.FFOdds.buildInputs({ meta: data.meta, standings: data.standings, schedule: data.schedule, lineups: data.lineups, live: data.live })
+            ? window.FFOdds.buildInputs({ meta: data.meta, standings: data.standings, schedule: data.schedule, lineups: data.lineups, live: data.live, players: data.players })
             : null;
         } catch (err) {
           console.error("playoff odds inputs failed", err);

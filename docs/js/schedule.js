@@ -222,8 +222,13 @@ function actualAndProjectedTotal(m, side, data) {
     // -> pregame projection), unlike the per-player cell which keeps the
     // original pregame number visible for a finished player - otherwise the
     // total would keep summing pregame projections for players already done.
-    const blended = m.week === data.meta.current_week && isLiveDataCurrent(data) ? lineupWeek.projected_points?.[p.id] : undefined;
-    const projected = blended !== undefined ? blended : perPlayerProjected;
+    // Only a player whose game is final is replaced by his real points; everyone else uses the same
+    // number the row shows (mid-game blend, or the current static projection). live.json's own
+    // projected_points are frozen at the last gameday tick, so reading them here let the header
+    // total drift from the rows (and from the win% a later full/refresh run recomputed) once a
+    // projection changed between ticks - e.g. a late injury.
+    const isFinal = m.week === data.meta.current_week && isLiveDataCurrent(data) && remainingFractionFor(p, data) === 0 && actual !== undefined && actual !== null;
+    const projected = isFinal ? actual : perPlayerProjected;
     if (actual !== undefined && actual !== null) {
       actualSum += actual;
       anyActual = true;

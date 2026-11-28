@@ -91,9 +91,33 @@ function oddsBuildInputs(parts) {
   var liveWeek = null;
   if (live && live.week === currentWeek && live.teams) {
     liveWeek = currentWeek;
+    // live.json's mean/sd are frozen at the last gameday tick. When a full/refresh run has
+    // happened since (meta.generated_at is newer), projections may have moved (a late
+    // injury), so rebuild each team's mean from the same live slots using the CURRENT
+    // projections: real points for a finished game, points so far + the remaining share of
+    // the current projection otherwise - the engine's own blend (live_team_mean_sd).
+    var stale = !!(parts.players && meta.generated_at && live.updated_at && Date.parse(meta.generated_at) > Date.parse(live.updated_at));
+    var byId = null;
+    if (stale) { byId = {}; parts.players.forEach(function (p) { byId[p.id] = p; }); }
     teams.forEach(function (t) {
       var lt = live.teams[String(t.id)];
-      if (lt && typeof lt.mean === "number") { mean[t.id][currentWeek] = lt.mean; sd[t.id][currentWeek] = lt.sd || 0; }
+      if (!lt) return;
+      if (stale && lt.slots && lt.points) {
+        var m = 0, v = 0, ok = true;
+        Object.keys(lt.slots).forEach(function (slot) {
+          var pid = lt.slots[slot], p = byId[pid];
+          if (!p) { ok = false; return; }
+          var pts = lt.points[pid] || 0;
+          var frac = live.remaining_fraction ? live.remaining_fraction[p.nfl_team] : undefined;
+          if (frac === undefined) frac = 1;
+          var wk = (p.weekly || []).filter(function (w) { return w.week === currentWeek; })[0];
+          var psd = wk && wk.sd != null ? wk.sd : 0;
+          m += pts + frac * (p.this_week || 0);
+          v += psd * psd * frac;
+        });
+        if (ok) { mean[t.id][currentWeek] = m; sd[t.id][currentWeek] = Math.sqrt(v); return; }
+      }
+      if (typeof lt.mean === "number") { mean[t.id][currentWeek] = lt.mean; sd[t.id][currentWeek] = lt.sd || 0; }
     });
   }
 
