@@ -6,6 +6,7 @@
 
 import { fmt, escapeHtml, getYourTeam } from "./state.js";
 import { colorForRatio, teamLabel } from "./colors.js";
+import { currentWeekTotal } from "./schedule.js";
 
 // ---------- pure core (no DOM; exercised directly by the node smoke test) ----------
 
@@ -435,20 +436,21 @@ export function renderPaths(container, data, slug, { teamId } = {}) {
       const projMine = pfr.mine.p50 - pfr.basePf;
       const perGame = gamesLeft ? need / gamesLeft : null;
       const projPerGame = gamesLeft ? projMine / gamesLeft : null;
-      // Points scored so far in games still in progress (schedule.json carries them on the live rows;
-      // ESPN's own points_for only adds a week once it is over).
+      // This week's total for teams whose week is underway: points scored so far plus the
+      // projection for players still to play (same number as the Schedule tab's header).
+      // ESPN's own points_for only adds a week once it is over.
       const liveBy = new Map();
       (data.schedule || []).forEach((m) => {
         if (!m.live) return;
-        liveBy.set(m.home_team_id, m.home_score || 0);
-        liveBy.set(m.away_team_id, m.away_score || 0);
+        liveBy.set(m.home_team_id, currentWeekTotal(m, "home", data) ?? m.home_score ?? 0);
+        liveBy.set(m.away_team_id, currentWeekTotal(m, "away", data) ?? m.away_score ?? 0);
       });
       const anyLive = liveBy.size > 0;
       const withLive = (id, base) => base + (liveBy.get(id) || 0);
       const myLive = withLive(tid, pfr.basePf);
       const signed = (v) => `${v >= 0 ? "+" : "−"}${fmt(Math.abs(v), 1)}`;
       const liveCell = (id, base) => (anyLive
-        ? `<td title="Points for in finished games plus points scored so far this week">${fmt(withLive(id, base), 1)} <span class="muted small">(${id === tid ? "you" : signed(withLive(id, base) - myLive) + " vs you"})</span></td>`
+        ? `<td title="Points for in finished games plus this week's total (points scored so far plus projection for players still to play)">${fmt(withLive(id, base), 1)} <span class="muted small">(${id === tid ? "you" : signed(withLive(id, base) - myLive) + " vs you"})</span></td>`
         : "");
       // Everyone's share of seed N, you included (shares add up to 100% across the sims where you miss the top seeds).
       const raceTeams = pfr.race.filter((r, i) => r.team_id === tid || (i < 7 && r.share >= 0.005));
@@ -467,9 +469,9 @@ export function renderPaths(container, data, slug, { teamId } = {}) {
           Of your playoff odds, about <strong>${pct(viaTopShare)}</strong> come from finishing in the top ${lastSeed - 1} and <strong>${pct(viaPfShare)}</strong> from winning the points race.</p>
         ${viaPfShare >= 0.4 ? `<p class="small"><strong>This is mostly a points race for ${escapeHtml(teamName(tid))}.</strong> Wins still matter, but mainly because they come with the points that clear the bar, and because they shape who else lands in the top ${lastSeed - 1}.</p>` : ""}
         <p>The bar moves from sim to sim with who occupies seeds 1-${lastSeed - 1}: projected median <strong>${fmt(pfr.bar.p50, 0)}</strong> final points (middle half ${fmt(pfr.bar.p25, 0)}-${fmt(pfr.bar.p75, 0)}).
-          You have <strong>${fmt(pfr.basePf, 1)}</strong> in finished games${anyLive ? ` (<strong>${fmt(myLive, 1)}</strong> counting this week's live points)` : ""}, so you need roughly <strong>${fmt(Math.max(0, need), 0)}</strong> more over your last ${gamesLeft} game${gamesLeft === 1 ? "" : "s"}${perGame !== null ? ` (<strong>${fmt(Math.max(0, perGame), 1)}</strong>/game; the sim has you scoring ${fmt(projPerGame, 1)}/game)` : ""}.</p>
+          You have <strong>${fmt(pfr.basePf, 1)}</strong> in finished games${anyLive ? ` (<strong>${fmt(myLive, 1)}</strong> counting this week's points so far and projection)` : ""}, so you need roughly <strong>${fmt(Math.max(0, need), 0)}</strong> more over your last ${gamesLeft} game${gamesLeft === 1 ? "" : "s"}${perGame !== null ? ` (<strong>${fmt(Math.max(0, perGame), 1)}</strong>/game; the sim has you scoring ${fmt(projPerGame, 1)}/game)` : ""}.</p>
         <h3>Who takes seed ${lastSeed} when you miss the top ${lastSeed - 1}</h3>
-        <div class="table-wrap"><table class="path-ladder"><thead><tr><th>Team</th><th title="Of the sims where you miss the top ${lastSeed - 1}, how often this team ends up with seed ${lastSeed} (the most points among teams outside the top ${lastSeed - 1}). Adds up to 100% including you.">Takes seed ${lastSeed}</th><th title="Points for in finished games (what ESPN has recorded)">PF now</th>${anyLive ? `<th title="Finished games plus points scored so far in games in progress">PF + live</th>` : ""}<th title="Projected final points for, median across the sims (includes this week's games and the rest of the season)">Projected final PF</th><th title="Median points they finish ahead of (+) or behind (−) you, in the sims where you miss the top ${lastSeed - 1}">Gap on you</th></tr></thead><tbody>${rivalRows}</tbody></table></div>
+        <div class="table-wrap"><table class="path-ladder"><thead><tr><th>Team</th><th title="Of the sims where you miss the top ${lastSeed - 1}, how often this team ends up with seed ${lastSeed} (the most points among teams outside the top ${lastSeed - 1}). Adds up to 100% including you.">Takes seed ${lastSeed}</th><th title="Points for in finished games (what ESPN has recorded)">PF now</th>${anyLive ? `<th title="Finished games plus this week's total: points scored so far plus the projection for players still to play">PF + this week</th>` : ""}<th title="Projected final points for, median across the sims (includes this week's games and the rest of the season)">Projected final PF</th><th title="Median points they finish ahead of (+) or behind (−) you, in the sims where you miss the top ${lastSeed - 1}">Gap on you</th></tr></thead><tbody>${rivalRows}</tbody></table></div>
         <p class="small muted">Computed from the same sims, so it follows your what-if picks above. Tiebreaks beyond points scored (points against) are included in the sim; head-to-head is not.</p>
       </div>`;
     }

@@ -151,6 +151,14 @@ export function scoreOf(m, side, data) {
   return (data.lineups[String(teamId)]?.weeks[String(m.week)] || {}).total ?? null;
 }
 
+// This week's total for one side as the matchup header shows it: real points for finished
+// players, projection for everyone else (see actualAndProjectedTotal). Used by the Standings
+// points-for race so its "PF + this week" agrees with the Schedule tab. Null if unavailable.
+export function currentWeekTotal(m, side, data) {
+  const t = actualAndProjectedTotal(m, side, data);
+  return t.projected ?? t.actual;
+}
+
 // {actual, projected} for one player in one week - shared by the expanded
 // lineup's per-player cell and the matchup row's team total (see
 // actualAndProjectedTotal below), so both read off the exact same numbers
