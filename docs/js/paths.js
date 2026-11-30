@@ -149,6 +149,11 @@ export function leverageRows(sim, teamId, picks, metric) {
     const picked = picks.get(gi) || null;
     const m = picked ? conditionMask(sim, picks, gi).mask : mask;
     const sp = gameSplit(sim, teamId, gi, m, metric);
+    // A side that almost never happens (a 0%-to-win team "winning") leaves a handful of sims,
+    // so its odds are noise - e.g. 1 sim where you missed reads as "0%" and a fake 78-pt swing.
+    // Treat it as unavailable rather than showing/ranking a number we can't back.
+    if (sp.nHome < MIN_SIMS) sp.home = null;
+    if (sp.nAway < MIN_SIMS) sp.away = null;
     const both = sp.home !== null && sp.away !== null;
     const swing = both ? Math.abs(sp.home - sp.away) : 0;
     const best = both && swing >= 0.01 ? (sp.home > sp.away ? "home" : "away") : null;
