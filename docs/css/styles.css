@@ -45,6 +45,11 @@
 
 * { box-sizing: border-box; }
 
+/* iOS Safari "text autosizing" bumps the font of wide / horizontally scrolling blocks (a full-width
+   spanning cell like the Game Log's DNP, a wide trade card) above the rest of the page. Opt out so every
+   section renders at the size the CSS says. */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+
 body {
   margin: 0;
   background: var(--paper);
