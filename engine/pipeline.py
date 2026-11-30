@@ -1370,6 +1370,38 @@ def run_league(
             "team_air_yards": team_air_yards.get((nfl_team, week)),
         }
 
+    def _past_week_entry(p, pid, w):
+        """One already-played week of a player's `weekly` array. The NFL team is the one on his real
+        stat row for that week, not his CURRENT team (p.nfl_team): a player now without a team (an
+        unsigned free agent like Aaron Rodgers) or traded mid-season otherwise looks up a game that
+        never happened under the wrong/no team and loses every stat he actually accumulated."""
+        row = actual_offense_by_id_week.get((pid, w))
+        team = (row.get("team") if row else None) or p.nfl_team
+        opp = opponent.get((team, w))
+        return {
+            "week": w, "opponent": opp, "home": is_home.get((team, w)),
+            "kickoff": kickoff.get((team, w)),
+            # index/rank use the SAME current-snapshot matchup_index
+            # a future week's opponent gets looked up against below
+            # (it's a single present-day snapshot per position/team,
+            # not week-specific - see compute_matchup_index) - so
+            # the Game Log's Opp cell colors a past matchup by how
+            # tough that opponent grades out TODAY, not a null
+            # (which the frontend was rendering as a flat neutral
+            # amber for every played week regardless of opponent).
+            # projected/sd/our_projected stay None - nothing to
+            # project for a week that already happened.
+            "index": matchup_index.index.get(p.position, {}).get(opp),
+            "rank": matchup_index.rank.get(p.position, {}).get(opp),
+            "projected": None, "sd": None,
+            "our_projected": None,
+            "actual": _actual_weekly_stats(p.position, team, pid, w, game_final, actual_offense_by_id_week, actual_dst_by_team_week, active_by_id_week, opponent, player_rules, ff_opp_by_id_week, kicker_xpts_by_id_week),
+            "implied_total": (game_context.get((team, w)) or {}).get("implied_total"),
+            "opponent_implied_total": (game_context.get((team, w)) or {}).get("opponent_implied_total"),
+            "weather": None,
+            **_usage_stats_for_week(p.position, team, pid, w, game_final),
+        }
+
     def _register(p, fantasy_team_id: int | None):
         res = id_map.resolve(espn_id=p.espn_id, name=p.name, pos=p.position, team=p.nfl_team)
         if res.source == "unmapped":
@@ -1459,32 +1491,7 @@ def run_league(
                 # _compute_faab_estimates below) - before this, a played
                 # week fell out of `weekly` the moment current_week advanced
                 # past it, silently starving both of real recent data.
-                "weekly": [
-                    {
-                        "week": w, "opponent": opponent.get((p.nfl_team, w)), "home": is_home.get((p.nfl_team, w)),
-                        "kickoff": kickoff.get((p.nfl_team, w)),
-                        # index/rank use the SAME current-snapshot matchup_index
-                        # a future week's opponent gets looked up against below
-                        # (it's a single present-day snapshot per position/team,
-                        # not week-specific - see compute_matchup_index) - so
-                        # the Game Log's Opp cell colors a past matchup by how
-                        # tough that opponent grades out TODAY, not a null
-                        # (which the frontend was rendering as a flat neutral
-                        # amber for every played week regardless of opponent).
-                        # projected/sd/our_projected stay None - nothing to
-                        # project for a week that already happened.
-                        "index": matchup_index.index.get(p.position, {}).get(opponent.get((p.nfl_team, w))),
-                        "rank": matchup_index.rank.get(p.position, {}).get(opponent.get((p.nfl_team, w))),
-                        "projected": None, "sd": None,
-                        "our_projected": None,
-                        "actual": _actual_weekly_stats(p.position, p.nfl_team, res.id, w, game_final, actual_offense_by_id_week, actual_dst_by_team_week, active_by_id_week, opponent, player_rules, ff_opp_by_id_week, kicker_xpts_by_id_week),
-                        "implied_total": (game_context.get((p.nfl_team, w)) or {}).get("implied_total"),
-                        "opponent_implied_total": (game_context.get((p.nfl_team, w)) or {}).get("opponent_implied_total"),
-                        "weather": None,
-                        **_usage_stats_for_week(p.position, p.nfl_team, res.id, w, game_final),
-                    }
-                    for w in range(1, current_week)
-                ] + [
+                "weekly": [_past_week_entry(p, res.id, w) for w in range(1, current_week)] + [
                     {
                         "week": wp.week, "opponent": wp.opponent, "home": is_home.get((p.nfl_team, wp.week)),
                         "kickoff": kickoff.get((p.nfl_team, wp.week)),

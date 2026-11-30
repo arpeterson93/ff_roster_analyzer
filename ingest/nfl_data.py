@@ -34,6 +34,8 @@ _TEAM_ALIASES = {
     # ESPN
     "LAR": "LA",
     "WSH": "WAS",
+    # ESPN's proTeam for a player with no NFL team (an unsigned free agent) is the literal string "None".
+    "None": "FA",
     # FantasyPros
     "JAC": "JAX",
     # DynastyProcess (load_ff_playerids)
