@@ -113,11 +113,24 @@ function remainingFractionFor(p, data) {
   return isLiveDataCurrent(data) ? data.live.remaining_fraction?.[p.nfl_team] : undefined;
 }
 
+// True once the current week's first game has kicked off - schedule.json flags every unplayed
+// current-week matchup `live` only from then on (engine/standings_stage.py's week_started).
+function currentWeekStarted(data) {
+  return (data.schedule || []).some((m) => m.week === data.meta.current_week && m.live);
+}
+
 function lineupWeekFor(teamId, week, data) {
   if (week === data.meta.current_week) {
     if (isLiveDataCurrent(data)) {
       const liveTeam = data.live.teams[String(teamId)];
       if (liveTeam) return liveTeam;
+    }
+    // Before kickoff nothing is locked, so show the lineup the standings sim assumes: the best
+    // lineup from the roster, with a waiver-wire fill-in (FA badge) for a bye / ruled-out starter
+    // (lineups.json). Once games start the REAL ESPN lineup is what counts, so use that.
+    if (!currentWeekStarted(data)) {
+      const planned = data.lineups[String(teamId)]?.weeks?.[String(week)];
+      if (planned && planned.slots) return planned;
     }
     return actualLineupWeek(teamId, data);
   }
