@@ -271,6 +271,7 @@ function scheduleColumns(data) {
   return [
     { key: "reg_schedule_rank", label: "Reg Rank", title: "This team's best-remaining-schedule rank at this position, regular season (1 = easiest)", fmt: (v) => v ?? "–" },
     { key: "playoff_schedule_rank", label: "Playoff Rank", title: "Same, over the fantasy playoff weeks", fmt: (v) => v ?? "–" },
+    { key: "wtd_schedule_rank", label: "Wtd Rank", title: "Same, over every remaining week (regular season and fantasy playoffs), with the fantasy playoff weeks counting double", fmt: (v) => v ?? "–" },
     ...weeks.map((w) => ({
       key: `_wk${w}_sched`, label: `Wk ${w}`, rawTd: true,
       fmt: (_v, p) => rosCellHtml(weekEntryFor(p, w), p.position),

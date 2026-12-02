@@ -1280,8 +1280,12 @@ def run_league(
         {
             "reg": list(range(current_week, reg_season_count + 1)),
             "playoffs": list(range(reg_season_count + 1, final_week + 1)),
+            # Every remaining week, regular season and fantasy playoffs together (the "Wtd Rank" column) -
+            # playoff weeks count double since a bad playoff schedule costs more than a bad regular-season one.
+            "wtd": list(range(current_week, final_week + 1)),
         },
         tuple(val_cfg["index_clamp"]),
+        week_weights={"wtd": {w: 2.0 for w in range(reg_season_count + 1, final_week + 1)}},
     )
 
     current_allowed = allowed_by_team_week_pos(current_points, opponent, current_team_weeks, matchup_positions)
@@ -1481,6 +1485,8 @@ def run_league(
                 "baseline_ppg": proj.baseline_ppg, "ros_total": proj.ros_total, "reg_total": proj.reg_total,
                 "playoff_total": proj.playoff_total, "this_week": proj.this_week,
                 "reg_schedule_rank": reg_schedule_rank, "playoff_schedule_rank": playoff_schedule_rank,
+                "wtd_schedule_rank": schedule_strength.rank.get("wtd", {}).get(p.position, {}).get(p.nfl_team),
+                "wtd_schedule_index": schedule_strength.avg_index.get("wtd", {}).get(p.position, {}).get(p.nfl_team),
                 "reg_schedule_index": schedule_strength.avg_index.get("reg", {}).get(p.position, {}).get(p.nfl_team),
                 "playoff_schedule_index": schedule_strength.avg_index.get("playoffs", {}).get(p.position, {}).get(p.nfl_team),
                 "value_delta": None,

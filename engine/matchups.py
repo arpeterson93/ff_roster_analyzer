@@ -269,6 +269,7 @@ def compute_schedule_strength(
     positions: list[str],
     weeks_by_timeframe: dict[str, list[int]],
     index_clamp: tuple[float, float],
+    week_weights: dict[str, dict[int, float]] | None = None,
 ) -> ScheduleStrength:
     """How favorable a TEAM's own remaining schedule is, per position, over
     a given window of weeks (e.g. "reg" = remaining regular-season weeks,
@@ -284,22 +285,29 @@ def compute_schedule_strength(
     this window = the best fantasy schedule. A team with no weeks in a
     given window (already past reg_season_count when "reg" is asked for,
     say) is simply absent from that window's rank/avg_index, rather than
-    given an arbitrary rank - there's no real schedule left to rank."""
+    given an arbitrary rank - there's no real schedule left to rank.
+
+    `week_weights` optionally gives a timeframe its own per-week weights (a week not listed counts 1.0), turning
+    that window's average into a weighted one - e.g. a "wtd" window over every remaining week with the fantasy
+    playoff weeks counting double."""
     result = ScheduleStrength()
     for timeframe, weeks in weeks_by_timeframe.items():
+        wts = (week_weights or {}).get(timeframe, {})
         result.rank[timeframe] = {}
         result.avg_index[timeframe] = {}
         for pos in positions:
             avg_by_team: dict[str, float] = {}
             for team in teams:
                 vals = []
+                ws = []
                 for w in weeks:
                     opp = opponent.get((team, w))
                     if opp is None:  # bye
                         continue
                     vals.append(_clamp(matchup_index.index.get(pos, {}).get(opp, 1.0), index_clamp))
+                    ws.append(wts.get(w, 1.0))
                 if vals:
-                    avg_by_team[team] = float(np.mean(vals))
+                    avg_by_team[team] = float(np.average(vals, weights=ws))
             result.avg_index[timeframe][pos] = avg_by_team
             ordered = sorted(avg_by_team.items(), key=lambda kv: kv[1], reverse=True)
             result.rank[timeframe][pos] = {team: i + 1 for i, (team, _) in enumerate(ordered)}

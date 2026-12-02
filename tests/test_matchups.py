@@ -482,6 +482,16 @@ def test_compute_schedule_strength_averages_the_opponents_index_over_the_window(
     assert result.avg_index["reg"]["WR"]["C"] == pytest.approx((2.0 + 1.0 + 1.5) / 3)
 
 
+def test_compute_schedule_strength_week_weights_count_listed_weeks_double():
+    mi = MatchupIndex(index=_SCHEDULE_INDEX)
+    result = compute_schedule_strength(
+        mi, OPPONENT, ["A", "B", "C", "D"], ["WR"], {"wtd": [1, 2, 3]}, index_clamp=(0.0, 10.0),
+        week_weights={"wtd": {3: 2.0}},
+    )
+    # A's opponents: B(1.5), C(0.5), D(2.0) with week 3 (D) counting twice.
+    assert result.avg_index["wtd"]["WR"]["A"] == pytest.approx((1.5 + 0.5 + 2 * 2.0) / 4)
+
+
 def test_compute_schedule_strength_ranks_highest_average_index_as_1():
     mi = MatchupIndex(index=_SCHEDULE_INDEX)
     result = compute_schedule_strength(
