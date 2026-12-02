@@ -20,7 +20,7 @@ predictions (eval_pooled.json) next to what actually happened, for the FAAB tab'
 "model vs reality" section: {"won": [[season, week, name, pos, actual_pct,
 predicted_median_pct, p_bid]], "calib": [[p_bid, bid_happened 0/1]]}. Only rows
 from this league; a "won" row is a real winning bid, "calib" covers every row
-where the outcome was a real bid or no bid at all (cancelled/invalid claims are
+where the outcome was a real bid or no bid at all (canceled/invalid claims are
 neither, so they are left out).
 
 Output: {"budgets": {season: budget}, "rows": [raw bid rows + "position"]}.
@@ -90,7 +90,7 @@ def _events(rows: list[dict]) -> list[list]:
     """One row per (season, week, player) this league's pooled prediction covered:
     [season, week, name, pos, outcome, actual_pct, pooled_median_pct, p_bid]. outcome is "w" (a claim won -
     actual_pct is the winning bid), "l" (claims were made but all lost) or "n" (the player was available and
-    nobody bid). Cancelled/invalid claims are neither, so they are left out. Powers the player modal's
+    nobody bid). Canceled/invalid claims are neither, so they are left out. Powers the player modal's
     "similar players in this league" list."""
     rank = {"won": 0, "outbid": 1, "no_bid": 2}
     code = {"won": "w", "outbid": "l", "no_bid": "n"}

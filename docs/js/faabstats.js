@@ -3,7 +3,7 @@
 // (playermodal.js), and exercised directly by a node smoke test.
 //
 // Units: a bid's "pct" is bid dollars / that season's budget (the same
-// %-of-starting-budget normalisation the global FAAB Lab and the pooled
+// %-of-starting-budget normalization the global FAAB Lab and the pooled
 // baselines use), so seasons with different budgets - and different leagues -
 // compare directly.
 

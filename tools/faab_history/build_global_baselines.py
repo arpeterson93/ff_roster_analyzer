@@ -14,7 +14,7 @@ Excludes the repo's own configured leagues (so a league is compared against
 everyone ELSE, not itself) and counts only real contested wins: type WAIVER,
 signal "won", a bid above $0, a known effective budget. Price is expressed as
 a fraction of that (league, season)'s effective starting budget - the same
-normalisation engine/faab_estimate.py's target_pct uses - so a $200-budget
+normalization engine/faab_estimate.py's target_pct uses - so a $200-budget
 league and a $100-budget league are comparable.
 """
 from __future__ import annotations

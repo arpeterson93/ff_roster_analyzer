@@ -200,7 +200,7 @@ export function renderFaab(container, data, slug) {
     const liveSection = live.rows.length
       ? `<h3>This season, tracked live <span class="muted small">(${live.rows.length} player-weeks priced · ${live.settled} settled · ${live.pending} awaiting waivers)</span></h3>
          ${live.won.length ? `<div class="table-wrap"><table class="faabl-table">${missHead}<tbody>${missTable(live.byPos)}</tbody></table></div>` : `<p class="muted small">No winning bids settled yet - the first comparison appears once a tracked week's waivers have run.</p>`}
-         ${live.bids.length ? `<div class="table-wrap"><table class="faabl-table"><thead><tr><th>Week</th><th>Player</th><th>Model median</th><th>Result</th><th title="Winning bid minus model median, points of budget">Miss</th><th>Bids</th><th title="The model's chance that anyone bids">P(bid)</th><th>Neighbours</th></tr></thead><tbody>${liveRows}</tbody></table></div>` : ""}
+         ${live.bids.length ? `<div class="table-wrap"><table class="faabl-table"><thead><tr><th>Week</th><th>Player</th><th>Model median</th><th>Result</th><th title="Winning bid minus model median, points of budget">Miss</th><th>Bids</th><th title="The model's chance that anyone bids">P(bid)</th><th>Neighbors</th></tr></thead><tbody>${liveRows}</tbody></table></div>` : ""}
          ${live.settled ? `<h4>Did players it expected bids on get them? <span class="muted small">(this season)</span></h4><div class="table-wrap">${calibTable(live.calib)}</div>` : ""}`
       : `<p class="muted">Live tracking hasn't started for this league yet. Each full data refresh before a week's waivers clear now records what the model says; once they run, this shows how it did, player by player.</p>`;
 
@@ -219,7 +219,7 @@ export function renderFaab(container, data, slug) {
     const modelCard = (live.rows.length || bt) ? `
       <div class="card">
         <h2>Model vs reality</h2>
-        <p class="small muted">The FAAB Lab's nearest-neighbour model prices a player from similar past situations across the pooled leagues. This is how those prices compared with what this league actually paid. All numbers are % of budget; "miss" is actual minus model, so a positive miss means the model bid too low${st.pos ? ` (showing ${st.pos} only)` : ""}.</p>
+        <p class="small muted">The FAAB Lab's nearest-neighbor model prices a player from similar past situations across the pooled leagues. This is how those prices compared with what this league actually paid. All numbers are % of budget; "miss" is actual minus model, so a positive miss means the model bid too low${st.pos ? ` (showing ${st.pos} only)` : ""}.</p>
         ${liveSection}
         ${btSection}
       </div>` : "";
@@ -239,7 +239,7 @@ export function renderFaab(container, data, slug) {
     })[k];
     const logSorted = sortBy(logAll, st.logSort, logValue);
     const shown = logSorted.slice(0, st.limit);
-    const resultCell = (r) => r.kind === "FA" ? `<span class="muted">FA add</span>` : r.signal === "won" ? `<span class="seed-up">Won</span>` : r.signal === "outbid" ? `<span class="seed-down">Outbid</span>` : `<span class="muted" title="Cancelled or invalid for a reason unrelated to competition">Failed</span>`;
+    const resultCell = (r) => r.kind === "FA" ? `<span class="muted">FA add</span>` : r.signal === "won" ? `<span class="seed-up">Won</span>` : r.signal === "outbid" ? `<span class="seed-down">Outbid</span>` : `<span class="muted" title="Canceled or invalid for a reason unrelated to competition">Failed</span>`;
     const logRows = shown.map((r) => {
       const base = r.kind === "W" && r.pct !== null ? globalBaseline(fl.baselines, r.pos, weekBucket(r.week, buckets)) : null;
       const vs = base && r.bid > 0 ? r.pct / base.p50 : null;

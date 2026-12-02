@@ -1305,7 +1305,7 @@ function faabEstimateSection(player, data) {
   // the other two cards' INT - there's no "eligible" denominator without a
   // roster pull (see same_week_signal's own docstring), so it isn't
   // dressed up as one. Not backtested (can't be - see the conversation
-  // this was built from), so labelled as such rather than implying the
+  // this was built from), so labeled as such rather than implying the
   // same evidentiary weight as the two methods above. (sameWeek itself is
   // defined up near dist/samples above, not here.)
   const sameWeekCard = sameWeek

@@ -326,8 +326,8 @@ def main():
         return float(np.sum(weights * targets[nearest_idx]) / np.sum(weights))
 
     def knn_interest(pool: dict, pos: str, q_fv: dict):
-        """The live model's interest calc (engine.faab_estimate.comp_based_estimate): each neighbour's own
-        leagues_with_bid / leagues_eligible, Buhlmann-shrunk toward its neighbourhood, distance-weighted."""
+        """The live model's interest calc (engine.faab_estimate.comp_based_estimate): each neighbor's own
+        leagues_with_bid / leagues_eligible, Buhlmann-shrunk toward its neighborhood, distance-weighted."""
         mat, mean, std = pool["matrix"].get(pos), pool["mean"].get(pos), pool["std"].get(pos)
         if mat is None or len(mat) == 0:
             return 0.0

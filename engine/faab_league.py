@@ -8,7 +8,7 @@ the aggregating (by season/position/week/manager) in the browser from these
 rows, so one small file serves every filter combination.
 
 Row layout (COLS): a bid is a waiver claim or a free-agent add; `signal` is
-won / outbid (lost to a higher claim) / failed (cancelled or invalid for a
+won / outbid (lost to a higher claim) / failed (canceled or invalid for a
 reason unrelated to competition - kept for transparency, never a price signal).
 Per auction (same season/week/player) every waiver row also carries how many
 real bids it drew, the winning bid and the best losing bid.
@@ -76,7 +76,7 @@ def snapshot_entries(estimates: dict, players_out: list[dict]) -> dict[str, dict
     """{espn_id: entry} for every player the model produced a real price read
     for. Players below the relevance threshold or unranked carry no price
     (the model declines to bid) so are not logged. Comps are the nearest
-    neighbours behind the price: name, season, week and the winning price
+    neighbors behind the price: name, season, week and the winning price
     each one paid (fraction of budget), heaviest first."""
     espn_by_gsis = {p["id"]: p for p in players_out if p.get("espn_id") is not None}
     out: dict[str, dict] = {}

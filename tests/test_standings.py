@@ -247,7 +247,7 @@ def test_simulate_playoffs_paths_roundtrip_and_leave_results_unchanged():
     assert float(np.mean(w1)) == pytest.approx(plain[1]["expected_wins"])
 
 
-def test_simulate_playoffs_honours_per_seed_tiebreaks_pf_decides_last_seed():
+def test_simulate_playoffs_honors_per_seed_tiebreaks_pf_decides_last_seed():
     from engine.standings import SeedConfig
 
     # Eight teams, one division, no games left: team 8 has the FEWEST wins but by far the most points.

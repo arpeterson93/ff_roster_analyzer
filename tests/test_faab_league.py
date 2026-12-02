@@ -14,7 +14,7 @@ def test_event_stats_attach_to_every_contested_row_and_not_to_failures():
         _row(3, 1, 10, "won", 20.0),
         _row(3, 2, 10, "outbid", 15.0),
         _row(3, 3, 10, "outbid", 9.0),
-        _row(3, 4, 10, "other_failure", 30.0),  # a cancelled claim is not a bid
+        _row(3, 4, 10, "other_failure", 30.0),  # a canceled claim is not a bid
         _row(3, 5, 11, "won", 4.0),            # a different player: its own one-bid auction
     ]
     out = {(r[COLS.index("team_id")], r[COLS.index("player_id")]): dict(zip(COLS, r)) for r in normalize_rows(rows, {2025: 40.0})}

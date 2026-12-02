@@ -127,7 +127,7 @@ export function gameSplit(sim, teamId, gameIdx, mask, metric) {
 // A result is "must" when NOT getting it leaves odds at/below max(10%, half
 // of the current odds) and it is a big swing; "big" is a 15+ pt swing; "minor"
 // 1-15 pt; "flat" under 1 pt. A side backed by fewer than MIN_SIMS sims is
-// never labelled (too noisy to claim "you need this").
+// never labeled (too noisy to claim "you need this").
 export const MUST_ABS = 0.10, MUST_REL = 0.5, BIG_SWING = 0.15, MIN_SIMS = 30;
 
 export function classifyResult(withIt, without, baseline, nWith, nWithout) {
@@ -547,7 +547,7 @@ export function renderPaths(container, data, slug, { teamId } = {}) {
           : `<div class="path-headline">
               <div><div class="path-big">${pct(odds.playoff)}</div><div class="muted small">make playoffs</div></div>
               <div><div class="path-big">${pct(odds.bye)}</div><div class="muted small">get a bye</div></div>
-              <div class="path-dist">${distBar(odds.dist, 22)}<div class="muted small">Seed distribution (grey = out)</div></div>
+              <div class="path-dist">${distBar(odds.dist, 22)}<div class="muted small">Seed distribution (gray = out)</div></div>
             </div>
             <p class="small">${needLine}</p>${mustStrip}`}
         <p class="small muted">${st.picks.size || pfMask

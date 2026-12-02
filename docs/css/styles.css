@@ -803,7 +803,7 @@ thead .sticky-col-first { z-index: 2; }
 .bar-group > .bar-row-total > .bar-label,
 .bar-group > .bar-row-total > .bar-value { margin-top: 8px; }
 /* margin (not painted, unlike padding) is what the gap under the divider
-   line uses here, so .bar-track's own grey background can't spill above
+   line uses here, so .bar-track's own gray background can't spill above
    .bar-fill the way padding-top once made it. Explicit height matches
    label/value's own line-height (16.8px at this rule's 12px font-size)
    instead of the usual 14px every position bar above uses - CSS Grid's
@@ -877,7 +877,7 @@ thead .sticky-col-first { z-index: 2; }
    in dark mode with it (confirmed live - Matchups grid's AVG FPTS column). */
 .cell-center { text-align: center; font-variant-numeric: tabular-nums; }
 /* Starting/Depth sub-line inside a heat-cell (positionValueLeagueTable) -
-   dims via opacity, not a muted color token, since a fixed grey reads fine
+   dims via opacity, not a muted color token, since a fixed gray reads fine
    on the plain table background .muted is normally used against but loses
    contrast on heat-cell's own saturated red/green fills. */
 .heat-sub { font-size: 10.5px; opacity: 0.72; }

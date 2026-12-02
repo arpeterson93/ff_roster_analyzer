@@ -894,7 +894,7 @@ def run_league(
 ) -> dict:
     """Runs the full pipeline for one league. Returns {filename: json-serializable-object}.
 
-    `skip` recognises "faab" (skip the FAAB bid estimator - avoids the
+    `skip` recognizes "faab" (skip the FAAB bid estimator - avoids the
     ~2.7 GB release-data download/parse, see engine/faab_estimate.py) and
     "pbp" (skip the play-by-play Game Log fetch - free, useful for local
     dev). A skipped output's file is omitted from the returned dict entirely
