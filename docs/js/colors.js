@@ -170,8 +170,8 @@ export function seasonAvgXfp(p, currentWeek) {
 
 // Rankings Stats tab week selector value -> the first week of the range it
 // covers, or null when it is a single specific week (a number). "season" is
-// every week played so far; "last:N" is the N weeks before currentWeek (a
-// bye inside that window just means fewer games, not an earlier start).
+// every week played so far; "last:N" is the N weeks before currentWeek (see
+// statsWindowWeeks for the per-player version that skips byes).
 export function statsWindowStart(statsWeek, currentWeek) {
   if (typeof statsWeek === "number") return null;
   if (typeof statsWeek === "string" && statsWeek.startsWith("last:")) {
@@ -181,13 +181,37 @@ export function statsWindowStart(statsWeek, currentWeek) {
   return 1;
 }
 
+// The weeks a Stats-tab range covers FOR ONE PLAYER, as a Set of week numbers (null for a single specific week).
+// "season" is every week before currentWeek. "last:N" is that player's last N scheduled games: his team's bye
+// weeks are skipped rather than counted, so a player who just had a bye still gets N games (a missed game - hurt,
+// inactive - still counts as one of the N, with no stats, so it lowers his G rather than reaching further back).
+export function statsWindowWeeks(p, statsWeek, currentWeek) {
+  const from = statsWindowStart(statsWeek, currentWeek);
+  if (from === null) return null;
+  const before = (p.weekly || []).filter((w) => w.week < currentWeek);
+  if (!(typeof statsWeek === "string" && statsWeek.startsWith("last:"))) {
+    return new Set(before.filter((w) => w.week >= from).map((w) => w.week));
+  }
+  const n = Math.max(1, Number(statsWeek.slice(5)) || 1);
+  const games = before
+    .filter((w) => (w.opponent !== null && w.opponent !== undefined) || w.actual?.stats)
+    .sort((a, b) => b.week - a.week)
+    .slice(0, n);
+  return new Set(games.map((w) => w.week));
+}
+
+// A weekly entry is inside a window given either as a first-week number or as a Set of weeks (statsWindowWeeks).
+function inWindow(w, win) {
+  return win instanceof Set ? win.has(w.week) : w.week >= win;
+}
+
 // Total (not averaged) actual fantasy points scored so far this season -
 // Rankings' Stats tab uses this for its FPTS column in "season" mode, same
 // played-weeks definition as seasonAvgPoints above just summed instead of
 // divided. Distinct from ros_total (a rest-of-season PROJECTION) - this is
 // real points already scored.
 export function seasonTotalPoints(p, currentWeek, fromWeek = 1) {
-  const played = (p.weekly || []).filter((w) => w.week >= fromWeek && w.week < currentWeek && w.actual?.points !== undefined && w.actual?.points !== null);
+  const played = (p.weekly || []).filter((w) => inWindow(w, fromWeek) && w.week < currentWeek && w.actual?.points !== undefined && w.actual?.points !== null);
   if (!played.length) return null;
   return played.reduce((sum, w) => sum + w.actual.points, 0);
 }
@@ -198,7 +222,7 @@ export function seasonTotalPoints(p, currentWeek, fromWeek = 1) {
 // the "any data at all" check, same as seasonTotalPoints excludes a
 // missing actual.points).
 export function seasonTotalXfp(p, currentWeek, fromWeek = 1) {
-  const played = (p.weekly || []).filter((w) => w.week >= fromWeek && w.week < currentWeek && w.actual?.xfp_points !== undefined && w.actual?.xfp_points !== null);
+  const played = (p.weekly || []).filter((w) => inWindow(w, fromWeek) && w.week < currentWeek && w.actual?.xfp_points !== undefined && w.actual?.xfp_points !== null);
   if (!played.length) return null;
   return played.reduce((sum, w) => sum + w.actual.xfp_points, 0);
 }
@@ -216,7 +240,8 @@ export function seasonTotalXfp(p, currentWeek, fromWeek = 1) {
 export function usageShare(p, statsWeek, currentWeek, getNum, getDenom, positionGate) {
   if (positionGate && p.position !== positionGate) return null;
   const from = statsWindowStart(statsWeek, currentWeek);
-  const weeks = from !== null ? (p.weekly || []).filter((w) => w.week >= from && w.week < currentWeek) : [(p.weekly || []).find((w) => w.week === statsWeek) || {}];
+  const win = statsWindowWeeks(p, statsWeek, currentWeek);
+  const weeks = from !== null ? (p.weekly || []).filter((w) => win.has(w.week)) : [(p.weekly || []).find((w) => w.week === statsWeek) || {}];
   let num = 0, denom = 0, any = false;
   for (const w of weeks) {
     const n = getNum(w);

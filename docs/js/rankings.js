@@ -2,7 +2,7 @@ import { fmt, escapeHtml, getYourTeam } from "./state.js";
 import {
   POSITION_COLOR, INJURY_BADGE, impliedTotalCellHtml, opponentCellHtml, sortByPositionOrder, teamLabel,
   pointsWeeksAgo, seasonAvgPoints, seasonTotalPoints, seasonTotalXfp, weatherCellHtml, rosCellHtml, projectedCellHtml,
-  snapPct, attPct, tgtPct, airYardPct, shortName, statsWindowStart,
+  snapPct, attPct, tgtPct, airYardPct, shortName, statsWindowStart, statsWindowWeeks,
 } from "./colors.js";
 import { isIrEligible, waiverLabel } from "./availability.js";
 import { openPlayerModal } from "./playermodal.js";
@@ -305,20 +305,20 @@ function projectionsColumns(data) {
 // Games actually played inside the Stats tab's range (null for a single
 // week, where the column is not shown) - a bye or missed game has no actual.
 function gamesPlayed(p, statsWeek, currentWeek) {
-  const from = statsWindowStart(statsWeek, currentWeek);
-  if (from === null) return null;
-  return (p.weekly || []).filter((w) => w.week >= from && w.week < currentWeek && w.actual?.stats).length;
+  const win = statsWindowWeeks(p, statsWeek, currentWeek);
+  if (win === null) return null;
+  return (p.weekly || []).filter((w) => win.has(w.week) && w.actual?.stats).length;
 }
 
 function statsForWeek(p, statsWeek, currentWeek) {
-  const from = statsWindowStart(statsWeek, currentWeek);
-  if (from === null) return weekEntryFor(p, statsWeek).actual?.stats || null;
+  const win = statsWindowWeeks(p, statsWeek, currentWeek);
+  if (win === null) return weekEntryFor(p, statsWeek).actual?.stats || null;
   // Season = sum of every numeric field across weeks with a real stat row
   // (byes/missed games excluded, same "week < currentWeek with an actual"
   // gate as seasonAvgPoints/seasonTotalPoints) - not position-specific, so
   // a QB's passing totals and a WR's receiving totals both fall out of the
   // exact same loop.
-  const played = (p.weekly || []).filter((w) => w.week >= from && w.week < currentWeek && w.actual?.stats);
+  const played = (p.weekly || []).filter((w) => win.has(w.week) && w.actual?.stats);
   if (!played.length) return null;
   const sum = {};
   for (const w of played) {
@@ -330,8 +330,8 @@ function statsForWeek(p, statsWeek, currentWeek) {
 }
 
 function statsFpts(p, statsWeek, currentWeek) {
-  const from = statsWindowStart(statsWeek, currentWeek);
-  if (from !== null) return seasonTotalPoints(p, currentWeek, from);
+  const win = statsWindowWeeks(p, statsWeek, currentWeek);
+  if (win !== null) return seasonTotalPoints(p, currentWeek, win);
   return weekEntryFor(p, statsWeek).actual?.points ?? null;
 }
 
@@ -339,8 +339,8 @@ function statsFpts(p, statsWeek, currentWeek) {
 // there is no model (DST) or no row for that player-week, same convention as
 // statsFpts. Kickers have one (engine/kicker_xpts.py).
 function statsXfpts(p, statsWeek, currentWeek) {
-  const from = statsWindowStart(statsWeek, currentWeek);
-  if (from !== null) return seasonTotalXfp(p, currentWeek, from);
+  const win = statsWindowWeeks(p, statsWeek, currentWeek);
+  if (win !== null) return seasonTotalXfp(p, currentWeek, win);
   return weekEntryFor(p, statsWeek).actual?.xfp_points ?? null;
 }
 
@@ -358,13 +358,13 @@ function statsXfpts(p, statsWeek, currentWeek) {
 // there's nothing to weight, same as every other stats-tab metric here.
 function scoringTimeCentroidPct(p, statsWeek, currentWeek, gameLogPlays) {
   const weeks = (gameLogPlays || {})[p.id] || {};
-  const from = statsWindowStart(statsWeek, currentWeek);
-  if (from === null) {
+  const win = statsWindowWeeks(p, statsWeek, currentWeek);
+  if (win === null) {
     return weeks[String(statsWeek)]?.scoring_time_index?.centroid_pct ?? null;
   }
   let num = 0, weight = 0;
   for (const [wk, detail] of Object.entries(weeks)) {
-    if (Number(wk) >= currentWeek || Number(wk) < from) continue;
+    if (!win.has(Number(wk))) continue;
     const sti = detail?.scoring_time_index;
     if (!sti) continue;
     num += sti.centroid_pct * sti.total_points;
@@ -727,8 +727,8 @@ export function renderRankings(container, data, slug) {
           <input type="search" id="rankings-search" class="filter-search" placeholder="Search players..." autocomplete="off" value="${escapeHtml(filters.search)}" />
           <span class="filter-group"><label class="filter-label">Position</label><select id="rankings-pos-filter">${positions.map((p) => `<option value="${p}">${p}</option>`).join("")}</select></span>
           <span class="filter-group"><label class="filter-label">Team</label><select id="rankings-team-filter">${nflTeams.map((t) => `<option value="${t}">${t}</option>`).join("")}</select></span>
-          ${filters.tab === "stats" ? `<span class="filter-group filter-stats-week"><label class="filter-label">Week</label><select id="rankings-stats-week"><option value="season">Season</option><option value="last">Last N weeks</option>${weekOptions.map((w) => `<option value="${w}">Week ${w}</option>`).join("")}</select></span>` : ""}
-          ${filters.tab === "stats" && isLast ? `<span class="filter-group filter-stats-week"><label class="filter-label">Weeks back</label><span class="stepper"><button type="button" class="stepper-btn" data-last-step="-1" aria-label="Fewer weeks">&minus;</button><span class="stepper-val" id="rankings-last-n">${filters.lastN}</span><button type="button" class="stepper-btn" data-last-step="1" aria-label="More weeks">+</button></span></span>` : ""}
+          ${filters.tab === "stats" ? `<span class="filter-group filter-stats-week"><label class="filter-label">Week</label><select id="rankings-stats-week"><option value="season">Season</option><option value="last">Last N games</option>${weekOptions.map((w) => `<option value="${w}">Week ${w}</option>`).join("")}</select></span>` : ""}
+          ${filters.tab === "stats" && isLast ? `<span class="filter-group filter-stats-week"><label class="filter-label">Games back</label><span class="stepper"><button type="button" class="stepper-btn" data-last-step="-1" aria-label="Fewer weeks">&minus;</button><span class="stepper-val" id="rankings-last-n">${filters.lastN}</span><button type="button" class="stepper-btn" data-last-step="1" aria-label="More weeks">+</button></span></span>` : ""}
           <span class="filter-group"><label class="filter-label">Status</label><select id="rankings-ownership-filter">
             <option value="all">All</option>
             <option value="available">Available</option>
