@@ -527,17 +527,17 @@ function filteredSortedRows(data, filters, watched, targeted) {
     // and/or Watch List/Target also set, show their (AND'd, same as before)
     // match OR My Team's roster - e.g. Available + My Team shows free
     // agents plus your own players, not just whichever filter "wins".
-    if (filters.myTeamOnly || filters.ownership !== "all" || filters.watchedOnly || filters.targetOnly) {
+    if (filters.myTeamOnly || filters.ownership !== "all" || filters.watchedOnly || filters.targetOnly || filters.irOnly) {
       const isMyTeam = filters.myTeamOnly && p.fantasy_team_id === yourTeamId;
       const ownershipOk =
         filters.ownership === "available" ? p.fantasy_team_id === null  // includes players on waivers
         : filters.ownership === "waivers" ? p.on_waivers
-        : filters.ownership === "ir" ? isIrEligible(p)  // rostered or not
         : filters.ownership === "owned" ? p.fantasy_team_id !== null
         : true;
       const passesAvailWatch =
-        (filters.ownership !== "all" || filters.watchedOnly || filters.targetOnly) &&
+        (filters.ownership !== "all" || filters.watchedOnly || filters.targetOnly || filters.irOnly) &&
         ownershipOk &&
+        (!filters.irOnly || isIrEligible(p)) &&  // rostered or not; stacks with Status (e.g. Available + IR-Eligible)
         (!filters.watchedOnly || watched.has(p.id)) &&
         (!filters.targetOnly || targeted.has(p.id));
       if (!isMyTeam && !passesAvailWatch) return false;
@@ -714,7 +714,7 @@ export function renderRankings(container, data, slug) {
   const weekOptions = [];
   for (let w = 1; w <= data.meta.current_week; w++) weekOptions.push(w);
 
-  const filters = { tab: "overview", position: "ALL", ownership: "all", team: "ALL", watchedOnly: false, targetOnly: false, myTeamOnly: false, search: "", statsWeek: "season", lastN: 3 };
+  const filters = { tab: "overview", position: "ALL", ownership: "all", team: "ALL", watchedOnly: false, targetOnly: false, irOnly: false, myTeamOnly: false, search: "", statsWeek: "season", lastN: 3 };
   let watched = new Set();
   let targeted = new Set();
 
@@ -733,9 +733,9 @@ export function renderRankings(container, data, slug) {
             <option value="all">All</option>
             <option value="available">Available</option>
             <option value="waivers">On Waivers</option>
-            <option value="ir">IR-Eligible</option>
             <option value="owned">Owned</option>
           </select></span>
+          <label class="filter-checkbox"><input type="checkbox" id="rankings-ir-only" /> IR-Eligible</label>
           ${yourTeamId !== null ? `<label class="filter-checkbox"><input type="checkbox" id="rankings-myteam-only" /> My Team</label>` : ""}
           ${yourTeamId !== null ? `<label class="filter-checkbox"><input type="checkbox" id="rankings-watched-only" /> Watch List</label>` : ""}
           ${yourTeamId !== null ? `<label class="filter-checkbox"><input type="checkbox" id="rankings-target-only" /> Target</label>` : ""}
@@ -807,6 +807,12 @@ export function renderRankings(container, data, slug) {
     ownershipEl.value = filters.ownership;
     ownershipEl.addEventListener("change", (e) => {
       filters.ownership = e.target.value;
+      render(container, data, filters, watched, targeted);
+    });
+    const irOnlyEl = container.querySelector("#rankings-ir-only");
+    irOnlyEl.checked = filters.irOnly;
+    irOnlyEl.addEventListener("change", (e) => {
+      filters.irOnly = e.target.checked;
       render(container, data, filters, watched, targeted);
     });
     const watchedOnlyEl = container.querySelector("#rankings-watched-only");
