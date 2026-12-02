@@ -389,7 +389,20 @@ function statsLeadingColumns(data, filters) {
   const withG = (cols) => (typeof sw === "number" ? cols : [g, ...cols]);
   if (filters.position === "DST") return withG([fpts]);
   const xfpts = { key: "_xfpts", label: "xFPTS", title: "Expected fantasy points - see the implementation plan's D2", fmt: (_v, p) => fmtScore(statsXfpts(p, sw, cw)) };
-  return withG([fpts, xfpts]);
+  const ave = { key: "_ave", label: "AvE", title: "Actual vs expected: FPTS minus xFPTS (positive = outperforming expectation)", fmt: (_v, p) => fmtAve(statsAve(p, sw, cw)) };
+  return withG([fpts, xfpts, ave]);
+}
+
+// Actual-vs-expected: FPTS - xFPTS over the same window, null when either side is missing.
+function statsAve(p, statsWeek, currentWeek) {
+  const a = statsFpts(p, statsWeek, currentWeek);
+  const x = statsXfpts(p, statsWeek, currentWeek);
+  return a === null || a === undefined || x === null || x === undefined ? null : a - x;
+}
+function fmtAve(v) {
+  if (v === null) return "-";
+  const r = Math.round(v * 10) / 10;
+  return `${r > 0 ? "+" : ""}${r.toFixed(1)}`;
 }
 
 // The trailing single-value columns after the grouped stat block (which is
@@ -473,6 +486,7 @@ function sortValue(p, key, data, filters) {
   if (key === "_games") return gamesPlayed(p, filters.statsWeek, cw) ?? -Infinity;
   if (key === "_fpts") return statsFpts(p, filters.statsWeek, cw) ?? -Infinity;
   if (key === "_xfpts") return statsXfpts(p, filters.statsWeek, cw) ?? -Infinity;
+  if (key === "_ave") return statsAve(p, filters.statsWeek, cw) ?? -Infinity;
   if (key === "_scoring_time") return scoringTimeCentroidPct(p, filters.statsWeek, cw, data.gameLogPlays) ?? -Infinity;
   // Schedule's per-week heat cells ("_wk12_sched", etc.) - same rank-type
   // convention as fp_week_pos_rank_label above (lower rank = better, so a
