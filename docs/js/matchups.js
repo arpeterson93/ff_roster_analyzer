@@ -693,7 +693,8 @@ export function renderMatchups(container, data) {
             color: ink,
             plugins: { legend: { labels: { color: ink } } },
             scales: {
-              x: { ticks: { color: ink }, grid: { color: grid } },
+              // Every week gets its own label ("Wk N OPP"), written vertically (perpendicular to the axis) so none are skipped on a phone.
+              x: { ticks: { color: ink, autoSkip: false, minRotation: 90, maxRotation: 90 }, grid: { color: grid } },
               y: { ticks: { color: ink }, grid: { color: grid }, title: { display: true, text: "Fantasy points", color: ink } },
             },
           },
