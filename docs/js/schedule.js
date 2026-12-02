@@ -267,7 +267,7 @@ function symmetricLineupHtml(homeTeamId, awayTeamId, week, data) {
     if (!pid) return "";
     const p = resolvePlayer(pid, data);
     if (!p) return "";
-    const streamBadge = streamed.has(pid) ? ` <span class="pill small stream-badge" title="Free-agent bye-week fill-in, not on your roster">FA</span>` : "";
+    const streamBadge = streamed.has(pid) ? ` <span class="pill small stream-badge" title="Free-agent fill-in (bye or ruled out, projected 0), not on this roster">FA</span>` : "";
     // Mobile drops the position chip and abbreviates to "F. Last" (see
     // styles.css's ".lineup-player .pos-tag"/".full-name"/".short-name"
     // rules) - this table is already tight with two full lineups mirrored

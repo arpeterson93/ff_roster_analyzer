@@ -202,6 +202,43 @@ def test_bye_fill_does_not_double_book_the_same_free_agent():
     assert total == pytest.approx(12.0)
 
 
+def test_fill_zero_replaces_a_non_bye_zero_projection_but_only_when_asked():
+    # rb1 projects 0 this week but is NOT on bye (an injury designation): off by default, replaced with fill_zero.
+    slots = {"RB": 1}
+    eligibility = {"RB": {"RB"}}
+    players = {
+        "rb1": PlayerCtx(id="rb1", position="RB", ros_total=20.0, weekly={3: 0.0}),
+        "fa1": PlayerCtx(id="fa1", position="RB", ros_total=8.0, weekly={3: 6.0}),
+    }
+    free_agents = {"RB": [players["fa1"]]}
+    total, assignment, streamed = optimal_lineup_for_week_with_bye_fill(["rb1"], players, free_agents, 3, slots, eligibility, {})
+    assert assignment["RB"] == "rb1" and streamed == set() and total == pytest.approx(0.0)
+    replaced: dict[str, str] = {}
+    total, assignment, streamed = optimal_lineup_for_week_with_bye_fill(
+        ["rb1"], players, free_agents, 3, slots, eligibility, {}, fill_zero=True, replaced_out=replaced
+    )
+    assert assignment["RB"] == "fa1" and streamed == {"fa1"} and total == pytest.approx(6.0)
+    assert replaced == {"rb1": "fa1"}
+
+
+def test_fill_zero_skips_ineligible_free_agents_and_healthy_starters():
+    slots = {"RB": 2}
+    eligibility = {"RB": {"RB"}}
+    players = {
+        "rb1": PlayerCtx(id="rb1", position="RB", ros_total=20.0, weekly={3: 0.0}),
+        "rb2": PlayerCtx(id="rb2", position="RB", ros_total=18.0, weekly={3: 9.0}),
+        "fa1": PlayerCtx(id="fa1", position="RB", ros_total=10.0, weekly={3: 8.0}),  # game already started
+        "fa2": PlayerCtx(id="fa2", position="RB", ros_total=6.0, weekly={3: 4.0}),
+    }
+    free_agents = {"RB": [players["fa1"], players["fa2"]]}
+    total, assignment, streamed = optimal_lineup_for_week_with_bye_fill(
+        ["rb1", "rb2"], players, free_agents, 3, slots, eligibility, {}, fill_zero=True, fa_eligible=lambda fa: fa.id != "fa1"
+    )
+    assert set(assignment.values()) == {"rb2", "fa2"}
+    assert streamed == {"fa2"}
+    assert total == pytest.approx(13.0)
+
+
 def test_rank_and_compare():
     team_ppw = {1: {"RB": 30.0}, 2: {"RB": 10.0}, 3: {"RB": 20.0}}
     result = rank_and_compare(team_ppw, ["RB"])

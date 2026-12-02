@@ -22,6 +22,20 @@ from engine.standings import (
 from ingest.settings_sheet import parse_seeding_config
 
 
+def build_fa_pool(players_by_id: dict[str, dict]) -> dict[str, list[str]]:
+    """{position: [free-agent ids, best this-week projection first]} - the waiver-wire pool
+    live_team_mean_sd draws a zero-projected starter's replacement from. Only players on no fantasy
+    roster with a positive projection (a live-tier stub, which has no fantasy_team_id key, is a rostered
+    starter, never a free agent)."""
+    pool: dict[str, list[str]] = {}
+    for pid, p in players_by_id.items():
+        if "fantasy_team_id" in p and p["fantasy_team_id"] is None and (p.get("this_week") or 0.0) > 0:
+            pool.setdefault(p["position"], []).append(pid)
+    for ids in pool.values():
+        ids.sort(key=lambda i: players_by_id[i]["this_week"], reverse=True)
+    return pool
+
+
 def live_team_mean_sd(
     players_by_id: dict[str, dict],
     started_by_team: dict[int, set[str]],
@@ -30,6 +44,8 @@ def live_team_mean_sd(
     remaining_frac: dict[str, float],
     *,
     fallback_sd_by_pos: dict[str, float] | None = None,
+    fa_pool: dict[str, list[str]] | None = None,
+    replaced_out: dict[int, dict[str, str]] | None = None,
 ) -> tuple[dict[int, tuple[float, float]], dict[int, dict[str, float]], dict[int, dict[str, float]]]:
     """Per-team (mean, sd) for the CURRENT week only, blending each starter's
     live box-score points so far with their remaining-game-fraction share of
@@ -66,12 +82,47 @@ def live_team_mean_sd(
     team_live_mean_sd: dict[int, tuple[float, float]] = {}
     live_points_by_team: dict[int, dict[str, float]] = {}
     live_projected_by_team: dict[int, dict[str, float]] = {}
+
+    def _pregame(pid):
+        p = players_by_id[pid]
+        wp = next((w for w in p.get("weekly", []) if w["week"] == current_week), None)
+        sd = wp["sd"] if wp and wp.get("sd") is not None else fallback_sd_by_pos.get(p["position"], 0.0)
+        return p.get("this_week") or 0.0, sd
+
+    def _not_started(pid) -> bool:
+        """True while this player's game has not kicked off (a bye team has no scoreboard entry, so it
+        reads as 1.0 here too, but a bye player projects 0 anyway)."""
+        p = players_by_id[pid]
+        live = live_status.get(p["espn_id"])
+        frac = remaining_frac.get(p["nfl_team"])
+        if frac is None:
+            frac = 0.0 if (live is not None and live[1]) else 1.0
+        return frac >= 1.0 and (live[0] if live is not None else 0.0) == 0.0
+
     for team_id, starters in started_by_team.items():
         mean_total = 0.0
         var_total = 0.0
         player_points: dict[str, float] = {}
         player_projected: dict[str, float] = {}
-        for pid in starters:
+        # A starter projected at 0 who has not played yet (Out/IR, or a bye) will not score: assume the
+        # manager covers the slot with the best waiver-wire player at his position whose game has not
+        # started either, as the lineup tier does for future weeks. A player who has actually scored (even
+        # 0) is a real result, not a projection, and is left alone.
+        replacements: dict[str, str] = {}
+        if fa_pool:
+            taken = set(starters)
+            for pid in sorted(starters):
+                if pid not in players_by_id or _pregame(pid)[0] > 0 or not _not_started(pid):
+                    continue
+                for fa_id in fa_pool.get(players_by_id[pid]["position"], []):
+                    if fa_id in taken or fa_id not in players_by_id or _pregame(fa_id)[0] <= 0 or not _not_started(fa_id):
+                        continue
+                    replacements[pid] = fa_id
+                    taken.add(fa_id)
+                    break
+        if replaced_out is not None:
+            replaced_out[team_id] = dict(replacements)
+        for pid in [s for s in starters if s not in replacements] + list(replacements.values()):
             p = players_by_id[pid]
             wp = next((w for w in p.get("weekly", []) if w["week"] == current_week), None)
             pregame_mean = p.get("this_week") or 0.0

@@ -3,7 +3,7 @@ import types
 import pytest
 
 from engine.standings import matchup_win_probability
-from engine.standings_stage import live_team_mean_sd, standings_outputs
+from engine.standings_stage import build_fa_pool, live_team_mean_sd, standings_outputs
 from ingest.base import Matchup
 
 
@@ -144,6 +144,41 @@ def test_live_team_mean_sd_falls_back_to_position_sd_when_no_weekly_entry():
     assert team_live_mean_sd[20][1] == pytest.approx(4.0)
     assert live_points[20]["stub1"] == pytest.approx(0.0)
     assert live_projected[20]["stub1"] == pytest.approx(10.0)
+
+
+def _zero_starter_setup():
+    players_by_id = {
+        "out1": {"position": "RB", "nfl_team": "KC", "espn_id": 1, "this_week": 0.0, "fantasy_team_id": 10, "weekly": [{"week": 2, "sd": 5.0}]},
+        "ok1": {"position": "WR", "nfl_team": "KC", "espn_id": 2, "this_week": 12.0, "fantasy_team_id": 10, "weekly": [{"week": 2, "sd": 6.0}]},
+        "fa_started": {"position": "RB", "nfl_team": "BUF", "espn_id": 3, "this_week": 15.0, "fantasy_team_id": None, "weekly": [{"week": 2, "sd": 7.0}]},
+        "fa_ok": {"position": "RB", "nfl_team": "DEN", "espn_id": 4, "this_week": 8.0, "fantasy_team_id": None, "weekly": [{"week": 2, "sd": 4.0}]},
+    }
+    return players_by_id, {10: {"out1", "ok1"}}
+
+
+def test_live_blend_replaces_an_unplayed_zero_projection_with_the_best_unstarted_free_agent():
+    players_by_id, started = _zero_starter_setup()
+    assert build_fa_pool(players_by_id) == {"RB": ["fa_started", "fa_ok"]}
+    replaced = {}
+    mean_sd, points, projected = live_team_mean_sd(
+        players_by_id, started, current_week=2, live_status={3: (4.0, False)},  # fa_started already has points
+        remaining_frac={"BUF": 0.6}, fa_pool=build_fa_pool(players_by_id), replaced_out=replaced,
+    )
+    assert replaced == {10: {"out1": "fa_ok"}}  # the already-started FA is skipped
+    assert mean_sd[10][0] == pytest.approx(12.0 + 8.0)
+    assert mean_sd[10][1] == pytest.approx((6.0**2 + 4.0**2) ** 0.5)
+    assert set(projected[10]) == {"ok1", "fa_ok"}
+
+
+def test_live_blend_leaves_a_zero_projected_player_who_already_played_alone():
+    players_by_id, started = _zero_starter_setup()
+    replaced = {}
+    mean_sd, _, _ = live_team_mean_sd(
+        players_by_id, started, current_week=2, live_status={1: (0.0, True)},  # out1's game is final: a real 0
+        remaining_frac={"KC": 0.0}, fa_pool=build_fa_pool(players_by_id), replaced_out=replaced,
+    )
+    assert replaced == {10: {}}
+    assert mean_sd[10][0] == pytest.approx(0.0 + 0.0)  # both KC starters are done; nothing added
 
 
 def test_thru_week_plays_out_the_current_week_at_projected_scores_and_reseeds():

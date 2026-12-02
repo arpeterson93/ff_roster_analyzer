@@ -173,10 +173,25 @@ def run_league(cfg: dict, data_root: Path, id_map: ids_mod.IdMap, remaining_frac
             team_week_mean[(team_id, w)] = week_entry["total"]
             team_week_sd[(team_id, w)] = week_entry["sd"]
 
+    # A starter projected at 0 who hasn't played (Out/IR/bye) is replaced by the best waiver-wire player at
+    # his position whose game hasn't started - same assumption the lineup tier makes for future weeks.
+    replaced_by_team: dict[int, dict[str, str]] = {}
     team_live_mean_sd, live_points_by_team, live_projected_by_team = standings_stage.live_team_mean_sd(
         players_by_id, started_by_team, current_week, live_status, remaining_frac,
         fallback_sd_by_pos=position_week_sd,
+        fa_pool=standings_stage.build_fa_pool(players_by_id), replaced_out=replaced_by_team,
     )
+    # Show it: swap each replaced starter for his stand-in in that team's slots (he goes to the bench), and
+    # flag the stand-in as a free-agent fill-in, so the Schedule's rows and total match the win probability.
+    for team_id, repl in replaced_by_team.items():
+        if not repl:
+            continue
+        slots = team_slots[team_id]["slots"]
+        for slot, pid in list(slots.items()):
+            if pid in repl:
+                slots[slot] = repl[pid]
+                team_slots[team_id]["bench"].append(pid)
+        team_slots[team_id]["streamed"] = sorted(repl.values())
 
     # The full/refresh run resolves the settings-sheet seeding rules (per-seed
     # tiebreaks, division-winner seeds) into meta.json; reuse them so a live

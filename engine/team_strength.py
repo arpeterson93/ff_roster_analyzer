@@ -105,6 +105,10 @@ def optimal_lineup_for_week_with_bye_fill(
     slots: dict[str, int],
     eligibility: dict[str, set[str]],
     bye_week_by_player: dict[str, int | None],
+    *,
+    fill_zero: bool = False,
+    fa_eligible=None,
+    replaced_out: dict[str, str] | None = None,
 ) -> tuple[float, dict[str, str], set[str]]:
     """Like optimal_lineup_for_week, but any starting slot whose optimal
     ROSTERED occupant is on bye that specific week gets that slot replaced by
@@ -117,26 +121,38 @@ def optimal_lineup_for_week_with_bye_fill(
     is an opt-in suggestion here, not a silent "always take the best
     available player" optimizer. Returns (total, assignment, streamed_ids) -
     streamed_ids is the subset of assignment's values that are free-agent
-    fill-ins (not on the roster), for the frontend to flag distinctly."""
+    fill-ins (not on the roster), for the frontend to flag distinctly.
+
+    fill_zero: also replace a starter the lineup could only fill with a player projected at 0 this
+    week for a reason other than a bye (an injury designation - he is Out, so he will not score).
+    That player is no more a "real" starter than a byed one, and leaving him in understates the team
+    for the sim and the Schedule. Only meaningful for a week not yet played (a player who already
+    scored 0 has a real result, not a projection - callers pass fa_eligible/limit the weeks
+    accordingly). fa_eligible(fa) -> bool lets a caller exclude free agents who cannot actually be
+    added (e.g. their game has already started). replaced_out, if given, is filled with
+    {replaced starter id: free-agent id} for the caller to show."""
     total, assignment = optimal_lineup_for_week(player_ids, players, week, slots, eligibility)
     instance_to_base = dict(expand_slots(slots))
     streamed: set[str] = set()
     used_fa_ids: set[str] = set()
     for slot_label, pid in list(assignment.items()):
-        if bye_week_by_player.get(pid) != week:
+        is_bye = bye_week_by_player.get(pid) == week
+        if not is_bye and not (fill_zero and players[pid].weekly.get(week, 0.0) <= 0):
             continue
         base_label = instance_to_base[slot_label]
         candidates = [
             fa
             for pos in eligibility[base_label]
             for fa in free_agents_by_pos.get(pos, [])
-            if fa.id not in used_fa_ids
+            if fa.id not in used_fa_ids and (fa_eligible is None or fa_eligible(fa))
         ]
         best_fa = max(candidates, key=lambda f: f.weekly.get(week, 0.0), default=None)
         best_fa_pts = best_fa.weekly.get(week, 0.0) if best_fa else 0.0
         if best_fa is None or best_fa_pts <= 0:
             continue
         total += best_fa_pts  # the byed player already contributed ~0 to `total`
+        if replaced_out is not None:
+            replaced_out[pid] = best_fa.id
         assignment[slot_label] = best_fa.id
         streamed.add(best_fa.id)
         used_fa_ids.add(best_fa.id)

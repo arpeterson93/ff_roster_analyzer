@@ -166,6 +166,18 @@ def _actual_stats_row(row: dict, fields: list[str]) -> dict:
 _KICK_PBP_MAX_AGE_DAYS = 30
 
 
+def _fa_not_yet_started(nfl_team, week, kickoff, game_final, now_iso) -> bool:
+    """Can a free agent on this NFL team still be added for `week`? Not once his game has kicked off or
+    finished (a locked player isn't an option). An unknown team/kickoff is allowed (his projection is
+    already 0 for a bye or no team, so he can't be picked anyway)."""
+    if nfl_team is None:
+        return True
+    if game_final.get((nfl_team, week), False):
+        return False
+    kick = kickoff.get((nfl_team, week))
+    return kick is None or kick > now_iso
+
+
 def _actual_weekly_stats(
     position, nfl_team, pid, week, game_final, offense_lookup, dst_lookup, active_lookup, opponent, player_rules,
     ff_opp_lookup=None, k_xpts_lookup=None,
@@ -1771,6 +1783,8 @@ def run_league(
     past_weeks = list(range(1, current_week))
     past_lineups = client.get_past_lineups(past_weeks) if past_weeks else {}
     espn_started_by_team: dict[int, set[str]] = {}
+    real_current_assignment: dict[int, dict[str, str]] = {}
+    now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     # A past week's box score can name a player who's since been dropped from
     # every roster and fallen out of the current top-N free-agent pull (see
     # get_free_agents' fa_size) - they're real and resolvable (box_scores
@@ -1792,8 +1806,24 @@ def run_league(
             # necessarily actionable (waivers may already be locked/processed
             # for a week already underway).
             if w > current_week:
+                # fill_zero: a starter projected at 0 for a non-bye reason (Out/IR) is replaced by the best
+                # waiver-wire player too, not just a byed one - he will not score, so the sim/Schedule
+                # should assume a manager covers the slot.
                 total, assignment, streamed = optimal_lineup_for_week_with_bye_fill(
                     roster_ids, players_ctx, free_agents_ctx, w, settings.slots, settings.slot_eligibility, bye_week_by_player,
+                    fill_zero=True,
+                )
+            elif w == current_week:
+                # The real-roster optimum stays what "changes vs your ESPN lineup" is compared against (a streamed
+                # free agent there isn't necessarily actionable); the sim/means use the filled version, limited to
+                # free agents whose game hasn't kicked off so nobody already locked is "added".
+                _, real_current_assignment[t.team_id] = optimal_lineup_for_week(
+                    roster_ids, players_ctx, w, settings.slots, settings.slot_eligibility
+                )
+                total, assignment, streamed = optimal_lineup_for_week_with_bye_fill(
+                    roster_ids, players_ctx, free_agents_ctx, w, settings.slots, settings.slot_eligibility, bye_week_by_player,
+                    fill_zero=True,
+                    fa_eligible=lambda fa, _w=w: _fa_not_yet_started(players_by_id.get(fa.id, {}).get("nfl_team"), _w, kickoff, game_final, now_iso),
                 )
             else:
                 total, assignment = optimal_lineup_for_week(roster_ids, players_ctx, w, settings.slots, settings.slot_eligibility)
@@ -1827,8 +1857,7 @@ def run_league(
         # player of the SAME position where possible, so a swap always tells a
         # coherent single-position story; only fall back across positions if
         # there's no same-position counterpart.
-        cur_total, cur_assignment = all_week_lineups[(t.team_id, current_week)]
-        our_started = set(cur_assignment.values())
+        our_started = set(real_current_assignment[t.team_id].values())
         espn_started = {pid for pid in roster_ids if espn_lineup_slot.get(pid, "BE") not in ("BE", "IR")}
         espn_started_by_team[t.team_id] = espn_started
         added = sorted(our_started - espn_started, key=lambda pid: players_by_id[pid]["this_week"], reverse=True)
@@ -1966,6 +1995,7 @@ def run_league(
     week_started = nd.week_for_kickoff(datetime.now(timezone.utc), schedules_current, season) == current_week
     team_live_mean_sd, live_points_by_team, _live_projected_by_team = standings_stage.live_team_mean_sd(
         players_by_id, espn_started_by_team, current_week, live_status_by_espn_id, remaining_frac_by_team,
+        fa_pool=standings_stage.build_fa_pool(players_by_id),
     )
     _log_checkpoint("live_win_pct_inputs_built")
 
