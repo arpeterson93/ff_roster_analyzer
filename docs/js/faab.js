@@ -68,7 +68,7 @@ export function renderFaab(container, data, slug) {
   const dollars = (p) => (p === null || p === undefined || !refBudget ? "" : ` <span class="muted small">≈$${fmt(p * refBudget, 0)}</span>`);
 
   const st = stateBySlug.get(slug) || {
-    seasons: null, pos: null, team: null, result: "all", q: "", limit: 100,
+    seasons: null, pos: null, logPos: null, team: null, result: "all", q: "", limit: 100,
     mgrSort: { key: "wins", dir: -1 }, logSort: { key: "when", dir: -1 },
   };
   stateBySlug.set(slug, st);
@@ -227,6 +227,7 @@ export function renderFaab(container, data, slug) {
     // ---------- transaction log ----------
     const q = st.q.trim().toLowerCase();
     const logAll = applyFilter(rows, { seasons: st.seasons, pos: st.pos, team: st.team }).filter((r) => {
+      if (st.logPos && r.pos !== st.logPos) return false;
       if (st.result === "won" && !(r.signal === "won" && r.kind === "W")) return false;
       if (st.result === "outbid" && r.signal !== "outbid") return false;
       if (st.result === "fa" && r.kind !== "FA") return false;
@@ -307,9 +308,11 @@ export function renderFaab(container, data, slug) {
 
       <div class="card">
         <h2>Transactions <span class="muted small">(${logAll.length.toLocaleString()})</span></h2>
-        <div class="select-row">
+        <div class="select-row faabl-log-filters">
           <div class="filter-group"><span class="filter-label">Team</span>
             <select id="faabl-team"><option value="">All</option>${[...new Set(rows.map((r) => r.team_id))].sort((a, b) => teamName(a).localeCompare(teamName(b))).map((id) => `<option value="${id}" ${st.team === id ? "selected" : ""}>${escapeHtml(teamName(id))}</option>`).join("")}</select></div>
+          <div class="filter-group"><span class="filter-label">Position</span>
+            <select id="faabl-logpos"><option value="">All</option>${positions.map((p) => `<option ${st.logPos === p ? "selected" : ""}>${p}</option>`).join("")}</select></div>
           <div class="filter-group"><span class="filter-label">Result</span>
             <select id="faabl-result">${[["all", "Everything"], ["won", "Won bids"], ["outbid", "Outbid"], ["fa", "Free-agent adds"], ["failed", "Failed"]].map(([v, l]) => `<option value="${v}" ${st.result === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
           <input type="search" id="faabl-q" placeholder="Search player" value="${escapeHtml(st.q)}">
@@ -333,6 +336,7 @@ export function renderFaab(container, data, slug) {
       st.limit = 100; draw();
     }));
     container.querySelector("#faabl-pos").addEventListener("change", (e) => { st.pos = e.target.value || null; st.limit = 100; draw(); });
+    container.querySelector("#faabl-logpos").addEventListener("change", (e) => { st.logPos = e.target.value || null; st.limit = 100; draw(); });
     container.querySelector("#faabl-team").addEventListener("change", (e) => { st.team = e.target.value ? Number(e.target.value) : null; st.limit = 100; draw(); });
     container.querySelector("#faabl-result").addEventListener("change", (e) => { st.result = e.target.value; st.limit = 100; draw(); });
     const qEl = container.querySelector("#faabl-q");

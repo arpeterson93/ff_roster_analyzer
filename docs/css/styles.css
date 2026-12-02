@@ -821,6 +821,11 @@ thead .sticky-col-first { z-index: 2; }
 .bar-group .bar-label, .bar-group .bar-value { width: auto; white-space: nowrap; }
 
 .select-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
+/* FAAB Transactions filters: a tidy grid - three selects (Team/Position/Result) side by side, the player search
+   on its own full-width row beneath - instead of a wrapped flex row with the search floating at the end. */
+.select-row.faabl-log-filters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; align-items: end; }
+.select-row.faabl-log-filters select, .select-row.faabl-log-filters input[type="search"] { width: 100%; box-sizing: border-box; min-width: 0; margin-left: 0; }
+.select-row.faabl-log-filters input[type="search"] { grid-column: 1 / -1; }
 .select-row select { padding: 6px 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--card); color: var(--ink-900); }
 /* Rankings' Position/Team/Status/Week selects - a small label stacked
    above the select (unlike .trade-select-group's side-by-side label),
@@ -1232,6 +1237,11 @@ details[open] summary { margin-bottom: 8px; }
      mobile instead of resetting like every other .player-td does. */
   #tab-startsit .lineup-table .player-td, #tab-startsit .lineup-table .totals-row .player-td {
     position: static; background: none; border-right: none;
+  }
+  /* ...but the totals row's label cell keeps the row's tint (the reset above would leave it a different shade
+     from the photo and stat cells beside it). */
+  #tab-startsit .lineup-table .totals-row .player-td {
+    background: color-mix(in srgb, var(--accent) 5%, var(--card));
   }
   #tab-startsit .lineup-table .streamed-row .player-td { background: none; }
 

@@ -312,7 +312,7 @@ export function renderStartSit(container, data, slug) {
       <div class="card lineup-card">
         <div class="select-row">
           <label>Team:</label><select id="startsit-team-select">${teamOptions}</select>
-          <label>Week:</label><select id="startsit-week-select">${weekOptions.map((w) => `<option value="${w}" ${w === selectedWeek ? "selected" : ""}>${w}${w === data.meta.current_week ? " (cur)" : ""}</option>`).join("")}</select>
+          <label>Week:</label><select id="startsit-week-select">${weekOptions.map((w) => `<option value="${w}" ${w === selectedWeek ? "selected" : ""}>${w}</option>`).join("")}</select>
         </div>
         ${lineupSection(roster, selectedWeek, lineupWeek, data.meta.current_week, data.playersById)}
         ${selectedWeek === data.meta.current_week
