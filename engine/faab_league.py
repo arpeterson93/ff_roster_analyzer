@@ -9,7 +9,8 @@ rows, so one small file serves every filter combination.
 
 Row layout (COLS): a bid is a waiver claim or a free-agent add; `signal` is
 won / outbid (lost to a higher claim) / failed (canceled or invalid for a
-reason unrelated to competition - kept for transparency, never a price signal).
+reason unrelated to competition - kept for transparency, never a price signal) /
+canceled (the manager withdrew the claim before it processed; ESPN records it with a $0 bid, so no amount).
 Per auction (same season/week/player) every waiver row also carries how many
 real bids it drew, the winning bid and the best losing bid.
 """
@@ -27,8 +28,13 @@ N_COMPS_LOGGED = 5
 WEEK_BUCKETS = [(1, 3), (4, 6), (7, 9), (10, 12), (13, 18)]
 
 
-def _signal(raw: str | None) -> str:
-    return raw if raw in ("won", "outbid") else "failed"
+def _signal(row: dict) -> str:
+    """won / outbid / canceled / failed. A claim the manager withdrew (ESPN status CANCELED) is its own
+    category rather than a generic failure; every other non-executed claim is "failed"."""
+    raw = row.get("signal")
+    if raw in ("won", "outbid"):
+        return raw
+    return "canceled" if row.get("status") == "CANCELED" else "failed"
 
 
 def normalize_rows(rows: list[dict], budgets: dict[int, float]) -> list[list]:
@@ -52,8 +58,8 @@ def normalize_rows(rows: list[dict], budgets: dict[int, float]) -> list[list]:
     for r in sorted(rows, key=lambda r: (r["season"], r["week"], r.get("date") or 0)):
         is_waiver = r.get("type") == "WAIVER"
         n_bids, win_bid, runner_up = event_stats.get((r["season"], r["week"], r["add_player_id"]), (None, None, None)) if is_waiver else (None, None, None)
-        signal = _signal(r.get("signal"))
-        if is_waiver and signal == "failed":
+        signal = _signal(r)
+        if is_waiver and signal in ("failed", "canceled"):
             n_bids = win_bid = runner_up = None  # a failed row carries no auction information
         out.append([
             r["season"], r["week"], r.get("team_id"), r["add_player_id"], r.get("add_player_name"),

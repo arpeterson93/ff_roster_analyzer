@@ -232,6 +232,7 @@ export function renderFaab(container, data, slug) {
       if (st.result === "outbid" && r.signal !== "outbid") return false;
       if (st.result === "fa" && r.kind !== "FA") return false;
       if (st.result === "failed" && r.signal !== "failed") return false;
+      if (st.result === "canceled" && r.signal !== "canceled") return false;
       return !q || String(r.name || "").toLowerCase().includes(q);
     });
     const logValue = (r, k) => ({
@@ -239,7 +240,7 @@ export function renderFaab(container, data, slug) {
     })[k];
     const logSorted = sortBy(logAll, st.logSort, logValue);
     const shown = logSorted.slice(0, st.limit);
-    const resultCell = (r) => r.kind === "FA" ? `<span class="muted">FA add</span>` : r.signal === "won" ? `<span class="seed-up">Won</span>` : r.signal === "outbid" ? `<span class="seed-down">Outbid</span>` : `<span class="muted" title="Canceled or invalid for a reason unrelated to competition">Failed</span>`;
+    const resultCell = (r) => r.kind === "FA" ? `<span class="muted">FA add</span>` : r.signal === "won" ? `<span class="seed-up">Won</span>` : r.signal === "outbid" ? `<span class="seed-down">Outbid</span>` : r.signal === "canceled" ? `<span class="muted" title="The manager withdrew this claim before waivers processed (ESPN records no bid amount for a canceled claim)">Canceled</span>` : `<span class="muted" title="Not processed for a reason unrelated to competition (full roster, drop target already gone, over budget)">Failed</span>`;
     const logRows = shown.map((r) => {
       const base = r.kind === "W" && r.pct !== null ? globalBaseline(fl.baselines, r.pos, weekBucket(r.week, buckets)) : null;
       const vs = base && r.bid > 0 ? r.pct / base.p50 : null;
@@ -249,8 +250,8 @@ export function renderFaab(container, data, slug) {
         <td>${escapeHtml(teamName(r.team_id))}</td>
         <td>${escapeHtml(r.name || "Unknown")} <span class="muted small">${escapeHtml(r.pos || "")}</span></td>
         <td>${resultCell(r)}</td>
-        <td>${r.kind === "FA" ? "–" : "$" + fmt(r.bid, 2)}</td>
-        <td>${r.pct === null || r.kind === "FA" ? "–" : pct1(r.pct)}</td>
+        <td>${r.kind === "FA" || r.signal === "canceled" ? "–" : "$" + fmt(r.bid, 2)}</td>
+        <td>${r.pct === null || r.kind === "FA" || r.signal === "canceled" ? "–" : pct1(r.pct)}</td>
         <td title="This bid vs the pooled-league median winning bid for this position and point in the season" style="${vs === null ? "" : ratioStyle(vs)}">${vs === null ? "–" : mult(vs)}</td>
         <td class="muted small">${auction}</td>
       </tr>`;
@@ -314,7 +315,7 @@ export function renderFaab(container, data, slug) {
           <div class="filter-group"><span class="filter-label">Position</span>
             <select id="faabl-logpos"><option value="">All</option>${positions.map((p) => `<option ${st.logPos === p ? "selected" : ""}>${p}</option>`).join("")}</select></div>
           <div class="filter-group"><span class="filter-label">Result</span>
-            <select id="faabl-result">${[["all", "Everything"], ["won", "Won bids"], ["outbid", "Outbid"], ["fa", "Free-agent adds"], ["failed", "Failed"]].map(([v, l]) => `<option value="${v}" ${st.result === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
+            <select id="faabl-result">${[["all", "Everything"], ["won", "Won bids"], ["outbid", "Outbid"], ["fa", "Free-agent adds"], ["failed", "Failed"], ["canceled", "Canceled"]].map(([v, l]) => `<option value="${v}" ${st.result === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
           <input type="search" id="faabl-q" placeholder="Search player" value="${escapeHtml(st.q)}">
         </div>
         <div class="table-wrap"><table class="faabl-table" id="faabl-log"><thead><tr>

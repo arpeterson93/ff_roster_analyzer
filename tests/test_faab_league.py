@@ -117,3 +117,11 @@ def test_join_classifies_won_lost_no_bid_and_pending():
 def test_build_carries_model_log_and_backtest():
     out = build_faab_league(season=2026, frozen=None, live_rows=[], live_budget=None, baselines=None, estimate_log=None, backtest={"won": []})
     assert out["model_log"] == [] and out["model_backtest"] == {"won": []}
+
+
+def test_canceled_claims_are_their_own_category_not_failed():
+    canceled = {**_row(3, 4, 10, "other_failure", 0.0), "status": "CANCELED"}
+    rostered_full = {**_row(3, 5, 10, "other_failure", 7.0), "status": "FAILED_ROSTERLIMIT"}
+    out = {r[COLS.index("team_id")]: dict(zip(COLS, r)) for r in normalize_rows([canceled, rostered_full], {2025: 40.0})}
+    assert out[4]["signal"] == "canceled" and out[4]["n_bids"] is None
+    assert out[5]["signal"] == "failed" and out[5]["bid"] == 7.0
