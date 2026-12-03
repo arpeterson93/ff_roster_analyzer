@@ -13,6 +13,7 @@
   --blue-500: #3170b8;
   --shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
   --radius: 10px;
+  --select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none' stroke='%2355554f' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 4.5 6 1.5 9 4.5M3 7.5 6 10.5 9 7.5'/%3E%3C/svg%3E");
 }
 
 @media (prefers-color-scheme: dark) {
@@ -20,6 +21,7 @@
     --paper: #17181a;
     --card: #212226;
     --header-bg: #06080c; /* the logo icon's own background, so it blends into the header */
+    --select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none' stroke='%23c7c7c2' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 4.5 6 1.5 9 4.5M3 7.5 6 10.5 9 7.5'/%3E%3C/svg%3E");
     --border: #34363b;
     --ink-900: #f1f1ef;
     --ink-700: #c7c7c2;
@@ -35,6 +37,7 @@
   --paper: #17181a;
   --card: #212226;
   --header-bg: #06080c;
+  --select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none' stroke='%23c7c7c2' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 4.5 6 1.5 9 4.5M3 7.5 6 10.5 9 7.5'/%3E%3C/svg%3E");
   --border: #34363b;
   --ink-900: #f1f1ef;
   --ink-700: #c7c7c2;
@@ -971,6 +974,9 @@ input[type="number"]:focus { outline: 2px solid var(--accent); outline-offset: 1
 .trade-pick { width: 22px; height: 22px; padding: 0; border-radius: 4px; border: 1.5px solid var(--muted, #888); background: transparent; color: #fff; font-size: 13px; line-height: 1; cursor: pointer; }
 .trade-pick-include { background: var(--green-600); border-color: var(--green-600); }
 .trade-pick-exclude { background: var(--red-600); border-color: var(--red-600); }
+/* Rankings' three-state filter toggles: a trade-pick box followed by its label, no button chrome. */
+.tri-filter { display: inline-flex; align-items: center; gap: 6px; padding: 0; border: 0; background: none; color: var(--ink-900); font: inherit; cursor: pointer; white-space: nowrap; }
+.tri-filter .trade-pick { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; }
 
 .sparkline { display: flex; align-items: flex-end; gap: 1px; height: 20px; width: 90px; }
 .spark-bar { flex: 1; min-width: 2px; border-radius: 1px; }
@@ -1784,3 +1790,14 @@ details[open] summary { margin-bottom: 8px; }
 .news-headline { font-weight: 600; font-size: 14px; }
 .news-body { margin: 4px 0 0; font-size: 13px; color: var(--ink-500); line-height: 1.45; }
 .news-credit { margin-top: 10px; }
+
+/* Dropdowns: the browser's native up/down arrow is nearly invisible on a dark card, so draw our own in the theme's
+   text color (--select-arrow switches with light/dark). Selector weight is deliberately high so it beats each
+   control's own `background:` shorthand. */
+html body select:not([multiple]), html body select#league-select {
+  -webkit-appearance: none; appearance: none;
+  background-image: var(--select-arrow); background-repeat: no-repeat;
+  background-position: right 10px center; background-size: 12px 12px;
+  padding-right: 30px;
+}
+html body .trend-metric-table select { padding-right: 20px; background-position: right 5px center; background-size: 10px 10px; }

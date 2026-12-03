@@ -518,6 +518,15 @@ function sortableThHtml(c) {
 
 // ---------- row filtering (shared by every tab) ----------
 
+// A three-state filter toggle, same look and cycle as the Trade Calculator's player pickers:
+// empty = off, green check = show only these, red cross = hide these. `label` is what shows; `name` is the tooltip.
+function triFilterHtml(key, label, name, value) {
+  const state = value === 1 ? "include" : value === -1 ? "exclude" : "off";
+  const glyph = value === 1 ? "&#10003;" : value === -1 ? "&#10005;" : "";
+  const hint = value === 1 ? `Showing only ${name} - click to hide them instead` : value === -1 ? `Hiding ${name} - click to clear` : `Click to show only ${name}`;
+  return `<button type="button" class="tri-filter filter-checkbox" data-tri="${key}" title="${escapeHtml(hint)}" aria-label="${escapeHtml(name + ": " + (value === 1 ? "only" : value === -1 ? "hidden" : "off"))}"><span class="trade-pick trade-pick-${state}">${glyph}</span> ${label}</button>`;
+}
+
 function filteredSortedRows(data, filters, watched, targeted) {
   const search = filters.search.trim().toLowerCase();
   const yourTeamId = getYourTeam(data.meta.slug);
@@ -527,19 +536,25 @@ function filteredSortedRows(data, filters, watched, targeted) {
     // and/or Watch List/Target also set, show their (AND'd, same as before)
     // match OR My Team's roster - e.g. Available + My Team shows free
     // agents plus your own players, not just whichever filter "wins".
-    if (filters.myTeamOnly || filters.ownership !== "all" || filters.watchedOnly || filters.targetOnly || filters.irOnly) {
-      const isMyTeam = filters.myTeamOnly && p.fantasy_team_id === yourTeamId;
+    // The four toggles below are tri-state (see triFilterHtml): 1 = include only those, -1 = exclude them, 0 = off.
+    // Excludes are plain ANDs and win over everything (My Team's additive union included).
+    if (filters.myTeamOnly === -1 && p.fantasy_team_id === yourTeamId) return false;
+    if (filters.watchedOnly === -1 && watched.has(p.id)) return false;
+    if (filters.targetOnly === -1 && targeted.has(p.id)) return false;
+    if (filters.irOnly === -1 && isIrEligible(p)) return false;
+    if (filters.myTeamOnly === 1 || filters.ownership !== "all" || filters.watchedOnly === 1 || filters.targetOnly === 1 || filters.irOnly === 1) {
+      const isMyTeam = filters.myTeamOnly === 1 && p.fantasy_team_id === yourTeamId;
       const ownershipOk =
         filters.ownership === "available" ? p.fantasy_team_id === null  // includes players on waivers
         : filters.ownership === "waivers" ? p.on_waivers
         : filters.ownership === "owned" ? p.fantasy_team_id !== null
         : true;
       const passesAvailWatch =
-        (filters.ownership !== "all" || filters.watchedOnly || filters.targetOnly || filters.irOnly) &&
+        (filters.ownership !== "all" || filters.watchedOnly === 1 || filters.targetOnly === 1 || filters.irOnly === 1) &&
         ownershipOk &&
-        (!filters.irOnly || isIrEligible(p)) &&  // rostered or not; stacks with Status (e.g. Available + IR-Eligible)
-        (!filters.watchedOnly || watched.has(p.id)) &&
-        (!filters.targetOnly || targeted.has(p.id));
+        (filters.irOnly !== 1 || isIrEligible(p)) &&  // rostered or not; stacks with Status (e.g. Available + IR-Eligible)
+        (filters.watchedOnly !== 1 || watched.has(p.id)) &&
+        (filters.targetOnly !== 1 || targeted.has(p.id));
       if (!isMyTeam && !passesAvailWatch) return false;
     }
     if (filters.team !== "ALL" && p.nfl_team !== filters.team) return false;
@@ -714,7 +729,7 @@ export function renderRankings(container, data, slug) {
   const weekOptions = [];
   for (let w = 1; w <= data.meta.current_week; w++) weekOptions.push(w);
 
-  const filters = { tab: "overview", position: "ALL", ownership: "all", team: "ALL", watchedOnly: false, targetOnly: false, irOnly: false, myTeamOnly: false, search: "", statsWeek: "season", lastN: 3 };
+  const filters = { tab: "overview", position: "ALL", ownership: "all", team: "ALL", watchedOnly: 0, targetOnly: 0, irOnly: 0, myTeamOnly: 0, search: "", statsWeek: "season", lastN: 3 };
   let watched = new Set();
   let targeted = new Set();
 
@@ -735,10 +750,10 @@ export function renderRankings(container, data, slug) {
             <option value="waivers">On Waivers</option>
             <option value="owned">Owned</option>
           </select></span>
-          <label class="filter-checkbox"><input type="checkbox" id="rankings-ir-only" /> IR-Eligible</label>
-          ${yourTeamId !== null ? `<label class="filter-checkbox"><input type="checkbox" id="rankings-myteam-only" /> My Team</label>` : ""}
-          ${yourTeamId !== null ? `<label class="filter-checkbox"><input type="checkbox" id="rankings-watched-only" /> Watch List</label>` : ""}
-          ${yourTeamId !== null ? `<label class="filter-checkbox"><input type="checkbox" id="rankings-target-only" /> Target</label>` : ""}
+          ${triFilterHtml("irOnly", "IR-Eligible", "IR-Eligible", filters.irOnly)}
+          ${yourTeamId !== null ? triFilterHtml("myTeamOnly", "My Team", "My Team", filters.myTeamOnly) : ""}
+          ${yourTeamId !== null ? triFilterHtml("watchedOnly", "★", "Watch List", filters.watchedOnly) : ""}
+          ${yourTeamId !== null ? triFilterHtml("targetOnly", "🎯", "Target list", filters.targetOnly) : ""}
         </div>
         <div class="modal-tabs" id="rankings-tabs">
           ${TABS.map((t) => `<button class="modal-tab-btn${filters.tab === t.key ? " active" : ""}" data-rankings-tab="${t.key}">${t.label}</button>`).join("")}
@@ -795,42 +810,19 @@ export function renderRankings(container, data, slug) {
       filters.team = e.target.value;
       render(container, data, filters, watched, targeted);
     });
-    const myTeamOnlyEl = container.querySelector("#rankings-myteam-only");
-    if (myTeamOnlyEl) {
-      myTeamOnlyEl.checked = filters.myTeamOnly;
-      myTeamOnlyEl.addEventListener("change", (e) => {
-        filters.myTeamOnly = e.target.checked;
+    container.querySelectorAll("[data-tri]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const key = btn.dataset.tri;
+        filters[key] = filters[key] === 0 ? 1 : filters[key] === 1 ? -1 : 0; // off -> only -> exclude -> off
         render(container, data, filters, watched, targeted);
       });
-    }
+    });
     const ownershipEl = container.querySelector("#rankings-ownership-filter");
     ownershipEl.value = filters.ownership;
     ownershipEl.addEventListener("change", (e) => {
       filters.ownership = e.target.value;
       render(container, data, filters, watched, targeted);
     });
-    const irOnlyEl = container.querySelector("#rankings-ir-only");
-    irOnlyEl.checked = filters.irOnly;
-    irOnlyEl.addEventListener("change", (e) => {
-      filters.irOnly = e.target.checked;
-      render(container, data, filters, watched, targeted);
-    });
-    const watchedOnlyEl = container.querySelector("#rankings-watched-only");
-    if (watchedOnlyEl) {
-      watchedOnlyEl.checked = filters.watchedOnly;
-      watchedOnlyEl.addEventListener("change", (e) => {
-        filters.watchedOnly = e.target.checked;
-        render(container, data, filters, watched, targeted);
-      });
-    }
-    const targetOnlyEl = container.querySelector("#rankings-target-only");
-    if (targetOnlyEl) {
-      targetOnlyEl.checked = filters.targetOnly;
-      targetOnlyEl.addEventListener("change", (e) => {
-        filters.targetOnly = e.target.checked;
-        render(container, data, filters, watched, targeted);
-      });
-    }
     const statsWeekEl = container.querySelector("#rankings-stats-week");
     if (statsWeekEl) {
       statsWeekEl.value = isLast ? "last" : filters.statsWeek;
