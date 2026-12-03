@@ -19,6 +19,7 @@
   :root:not([data-theme="light"]) {
     --paper: #17181a;
     --card: #212226;
+    --header-bg: #06080c; /* the logo icon's own background, so it blends into the header */
     --border: #34363b;
     --ink-900: #f1f1ef;
     --ink-700: #c7c7c2;
@@ -33,6 +34,7 @@
 :root[data-theme="dark"] {
   --paper: #17181a;
   --card: #212226;
+  --header-bg: #06080c;
   --border: #34363b;
   --ink-900: #f1f1ef;
   --ink-700: #c7c7c2;
@@ -78,7 +80,7 @@ body {
 .footer-updates { color: var(--ink-500); font-size: 12px; }
 
 .app-brand { display: flex; align-items: center; gap: 8px; }
-.app-logo { width: 24px; height: 24px; border-radius: 6px; }
+.app-logo { width: 32px; height: 32px; border-radius: 8px; }
 .app-name { font-weight: 700; font-size: 15px; color: var(--ink-900); white-space: nowrap; }
 
 header.app-header {
@@ -88,7 +90,7 @@ header.app-header {
   gap: 12px;
   padding: 12px 16px;
   border-bottom: 1px solid var(--border);
-  background: var(--card);
+  background: var(--header-bg, var(--card));
 }
 
 select#league-select {
