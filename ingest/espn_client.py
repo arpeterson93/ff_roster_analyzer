@@ -12,7 +12,7 @@ from espn_api.football import League as EspnLeague
 from espn_api.football import Player as EspnPlayer
 
 from ingest import nfl_data as nd
-from ingest.base import FantasyTeam, LeagueSettings, Matchup, PastLineupEntry, RosterPlayer, sort_positions
+from ingest.base import FantasyTeam, LeagueSettings, Matchup, PastLineupEntry, RosterPlayer, sort_positions, sort_slots
 
 logger = logging.getLogger(__name__)
 
@@ -96,6 +96,7 @@ class EspnClient:
             for label, count in s.position_slot_counts.items()
             if label not in _NON_STARTING_SLOTS and count > 0
         }
+        slots = sort_slots(slots)  # canonical QB, RB, WR, TE, FLEX, DST, K - ESPN's own order is arbitrary
         slot_eligibility = {}
         for label in slots:
             if label not in _SLOT_ELIGIBILITY:

@@ -76,6 +76,7 @@ from engine.valuation import project_player
 from ingest import ids as ids_mod
 from ingest import nfl_data as nd
 from ingest import rankings as rk
+from ingest.base import sort_slot_instances
 from ingest.config import load_all_league_configs
 from ingest.espn_client import EspnClient
 from ingest.espn_scoreboard import fetch_remaining_game_fraction
@@ -1918,7 +1919,7 @@ def run_league(
                     for i, pid in enumerate(pids, start=1):
                         slots_assignment[f"{base}{i}"] = pid
             weeks_out[str(w)] = {
-                "total": total, "slots": slots_assignment, "bench": bench_ids,
+                "total": total, "slots": sort_slot_instances(slots_assignment), "bench": bench_ids,
                 "streamed": [], "actual": True, "points": points_by_pid,
             }
 

@@ -1,5 +1,5 @@
 import { fmt, escapeHtml, getYourTeam, consumePendingTrade } from "./state.js";
-import { POSITION_COLOR, sortByPositionOrder, teamLabel } from "./colors.js";
+import { POSITION_COLOR, sortByPositionOrder, sortSlots, teamLabel } from "./colors.js";
 import { openPlayerModal } from "./playermodal.js";
 
 export function buildPlayersMap(data) {
@@ -525,6 +525,8 @@ function lineupForWeekHtml(teamName, afterRoster, players, freeAgentsByPos, week
   const streamedIds = new Set(result.streamedIds);
   const streamBadge = (id) => (streamedIds.has(id) ? `<span class="pill small stream-badge" title="Not on this roster - the best free agent available that week instead">FA</span>` : "");
   const starterRows = result.starters
+    .slice()
+    .sort((a, b) => sortSlots(a.instance, b.instance))
     .map((s) => {
       const p = playersById.get(s.id);
       if (!p) return "";

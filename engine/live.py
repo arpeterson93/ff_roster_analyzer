@@ -24,6 +24,7 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
+from ingest.base import sort_slot_instances
 from ingest.espn_scoreboard import fetch_scoreboard, live_game_window
 
 # Everything else this module needs (engine.standings_stage, ingest.ids,
@@ -149,7 +150,7 @@ def run_league(cfg: dict, data_root: Path, id_map: ids_mod.IdMap, remaining_frac
                 }
                 live_players_out[pid] = {"id": pid, "name": p.name, "position": p.position, "nfl_team": p.nfl_team}
         started_by_team[t.team_id] = starter_ids
-        team_slots[t.team_id] = {"slots": _slots_from_pids(pids_by_base), "bench": bench_ids}
+        team_slots[t.team_id] = {"slots": sort_slot_instances(_slots_from_pids(pids_by_base)), "bench": bench_ids}
 
     games_in_progress = sum(1 for frac in remaining_frac.values() if 0.0 < frac < 1.0)
     logger.info(

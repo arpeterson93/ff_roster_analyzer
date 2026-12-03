@@ -709,7 +709,7 @@ function render(container, data, filters, watched, targeted) {
 
 export function renderRankings(container, data, slug) {
   const yourTeamId = getYourTeam(slug);
-  const positions = ["ALL", ...[...data.meta.positions].sort((a, b) => sortByPositionOrder(a, b)), "FLEX"];
+  const positions = ["ALL", ...[...new Set([...data.meta.positions, "FLEX"])].sort((a, b) => sortByPositionOrder(a, b))];
   const nflTeams = ["ALL", ...new Set(data.players.map((p) => p.nfl_team).filter(Boolean))].sort();
   const weekOptions = [];
   for (let w = 1; w <= data.meta.current_week; w++) weekOptions.push(w);

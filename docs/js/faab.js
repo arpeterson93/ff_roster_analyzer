@@ -13,7 +13,7 @@ import {
   spendByWeek, pctByWeek, weekBucket, globalBaseline, THIN_N, backtestStats, liveModelStats,
 } from "./faabstats.js";
 
-const POSITIONS = ["QB", "RB", "WR", "TE", "K", "DST"];
+const POSITIONS = ["QB", "RB", "WR", "TE", "DST", "K"];
 const pct1 = (x) => (x === null || x === undefined ? "–" : `${fmt(x * 100, 1)}%`);
 const pct0 = (x) => (x === null || x === undefined ? "–" : `${fmt(x * 100, 0)}%`);
 const mult = (x) => (x === null || x === undefined ? "–" : `${fmt(x, 2)}×`);

@@ -1,5 +1,5 @@
 import { fmt, escapeHtml, getYourTeam, setYourTeam } from "./state.js";
-import { POSITION_COLOR, INJURY_BADGE, impliedTotalCellHtml, opponentCellHtml, formatKickoff, shortName, sortByPositionOrder, teamLabel, playerPhotoHtml, weeklyProjection, pointsWeeksAgo, seasonAvgPoints, xfpWeeksAgo, seasonAvgXfp, weatherCellHtml, rosCellHtml } from "./colors.js";
+import { POSITION_COLOR, INJURY_BADGE, impliedTotalCellHtml, opponentCellHtml, formatKickoff, shortName, sortByPositionOrder, sortSlots, teamLabel, playerPhotoHtml, weeklyProjection, pointsWeeksAgo, seasonAvgPoints, xfpWeeksAgo, seasonAvgXfp, weatherCellHtml, rosCellHtml } from "./colors.js";
 import { openPlayerModal } from "./playermodal.js";
 import { openPointsAgainstModal } from "./pointsagainstmodal.js";
 
@@ -138,7 +138,7 @@ function playerRow(p, week, currentWeek, slotLabel, isStreamed) {
 function lineupSection(roster, week, lineupWeek, currentWeek, allPlayersById) {
   const slots = lineupWeek.slots || {};
   const streamed = new Set(lineupWeek.streamed || []);
-  const bySlot = Object.entries(slots).sort(([a], [b]) => sortByPositionOrder(a, b, (s) => s.replace(/\d+$/, "")));
+  const bySlot = Object.entries(slots).sort(([a], [b]) => sortSlots(a, b));
   const rosterById = new Map(roster.map((p) => [p.id, p]));
   // A streamed slot's occupant is a free agent, not on `roster` - fall back
   // to the full player map (every fetched free agent is in there too).

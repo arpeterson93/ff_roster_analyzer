@@ -6,7 +6,30 @@ from typing import Protocol
 
 # Canonical display order for player positions, shared by the pipeline output
 # and the frontend's docs/js/colors.js POSITION_ORDER (keep them in sync).
-POSITION_ORDER = ["QB", "RB", "WR", "TE", "K", "DST"]
+POSITION_ORDER = ["QB", "RB", "WR", "TE", "FLEX", "DST", "K"]
+
+# ESPN's own slot labels -> the same canonical order (QB, RB, WR, TE, FLEX, DST, K); every flex variant is FLEX.
+_SLOT_ORDER_KEY = {"D/ST": "DST", "RB/WR/TE": "FLEX", "RB/WR": "FLEX", "WR/TE": "FLEX"}
+
+
+def sort_slot_instances(assignment: dict[str, str]) -> dict[str, str]:
+    """{"WR2": .., "QB": .., "RB1": ..} re-keyed into canonical order, numbered slots by number (QB, RB1, RB2,
+    WR1, WR2, TE, FLEX, DST, K) - for lineups built from ESPN's own roster order."""
+    def key(label: str):
+        base = label.rstrip("0123456789")
+        n = label[len(base):]
+        base = _SLOT_ORDER_KEY.get(base, base)
+        return (POSITION_ORDER.index(base) if base in POSITION_ORDER else 99, int(n) if n else 0)
+    return dict(sorted(assignment.items(), key=lambda kv: key(kv[0])))
+
+
+def sort_slots(slots: dict[str, int]) -> dict[str, int]:
+    """A lineup-slot config re-keyed into canonical display order (unknown labels last, relative order kept) -
+    ESPN returns its own arbitrary order, which otherwise leaks into every lineup/slot listing built from it."""
+    def key(label: str) -> int:
+        base = _SLOT_ORDER_KEY.get(label, label)
+        return POSITION_ORDER.index(base) if base in POSITION_ORDER else 99
+    return dict(sorted(slots.items(), key=lambda kv: key(kv[0])))
 
 
 def sort_positions(positions) -> list[str]:

@@ -16,8 +16,16 @@ const AMBER = [214, 155, 31];
 const GREEN = [47, 158, 92];
 
 // Canonical display order for positions app-wide (lineup slots, rankings
-// filter, depth tables): QB, RB, WR, TE, FLEX, K, DST.
-export const POSITION_ORDER = ["QB", "RB", "WR", "TE", "FLEX", "K", "DST"];
+// filter, depth tables): QB, RB, WR, TE, FLEX, DST, K.
+export const POSITION_ORDER = ["QB", "RB", "WR", "TE", "FLEX", "DST", "K"];
+
+// Lineup-slot comparator: base position in POSITION_ORDER, then the slot number, so a lineup always reads
+// QB, RB1, RB2, WR1, WR2, TE, FLEX, DST, K (or QB, RB, WR, TE, FLEX, DST, K with one of each / unnumbered).
+export function sortSlots(a, b) {
+  const base = (s) => String(s).replace(/\d+$/, "");
+  const num = (s) => Number(String(s).match(/\d+$/)?.[0] || 0);
+  return sortByPositionOrder(base(a), base(b)) || num(a) - num(b);
+}
 
 export function sortByPositionOrder(a, b, keyFn = (x) => x) {
   const ai = POSITION_ORDER.indexOf(keyFn(a));

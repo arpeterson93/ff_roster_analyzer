@@ -1,5 +1,5 @@
 import { fmt, escapeHtml, getYourTeam, setYourTeam, setPendingTrade } from "./state.js";
-import { colorForRatio, teamLabel } from "./colors.js";
+import { colorForRatio, teamLabel, sortSlots } from "./colors.js";
 import { openPlayerModal } from "./playermodal.js";
 import { buildPlayersMap, buildFreeAgentsByPos } from "./tradeui.js";
 
@@ -10,18 +10,8 @@ function teamSelect(data, slug, selectedId) {
   return `<select id="strength-team-select">${options}</select>`;
 }
 
-// Requested order for the top-of-page slot bars specifically: QB, RB, WR1,
-// WR2, TE, FLEX1, FLEX2, K, DST.
-const SLOT_BAR_ORDER = ["QB", "RB", "WR", "TE", "FLEX", "K", "DST"];
-
-function slotBarSort(a, b) {
-  const base = (s) => s.replace(/\d+$/, "");
-  const idx = (s) => {
-    const i = SLOT_BAR_ORDER.indexOf(base(s));
-    return i === -1 ? 99 : i;
-  };
-  return idx(a) - idx(b) || Number(a.match(/\d+$/) || 0) - Number(b.match(/\d+$/) || 0);
-}
+// Slot order for the bars and the table columns: QB, RB, WR1, WR2, TE, FLEX1, FLEX2, DST, K (see sortSlots).
+const slotBarSort = sortSlots;
 
 function positionBars(strength, total) {
   const positions = Object.keys(strength).sort(slotBarSort);

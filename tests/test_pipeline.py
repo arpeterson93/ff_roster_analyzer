@@ -233,3 +233,11 @@ def test_annotate_missed_games_marks_played_weeks_with_no_stats_not_byes_or_futu
     assert "missed" not in w[1] and "missed" not in w[3] and "missed" not in w[5]
     assert w[2]["missed"] is True and w[2]["missed_status"] == "Out"
     assert w[4]["missed"] is True and "missed_status" not in w[4]
+
+
+def test_sort_slots_puts_lineup_in_canonical_order():
+    from ingest.base import sort_slot_instances, sort_slots
+    assert list(sort_slots({"K": 1, "D/ST": 1, "RB/WR/TE": 1, "TE": 1, "WR": 2, "RB": 2, "QB": 1})) == [
+        "QB", "RB", "WR", "TE", "RB/WR/TE", "D/ST", "K"]
+    got = sort_slot_instances({"K": 1, "WR2": 2, "DST": 3, "FLEX": 4, "RB2": 5, "QB": 6, "WR1": 7, "TE": 8, "RB1": 9})
+    assert list(got) == ["QB", "RB1", "RB2", "WR1", "WR2", "TE", "FLEX", "DST", "K"]

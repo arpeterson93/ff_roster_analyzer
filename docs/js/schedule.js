@@ -1,5 +1,5 @@
 import { fmt, escapeHtml, getYourTeam } from "./state.js";
-import { POSITION_COLOR, sortByPositionOrder, colorForRatio, shortName, teamLabel, weeklyProjection, winProbColor } from "./colors.js";
+import { POSITION_COLOR, sortSlots, colorForRatio, shortName, teamLabel, weeklyProjection, winProbColor } from "./colors.js";
 
 function posTag(pos) {
   return `<span class="pos-tag" style="background:${POSITION_COLOR[pos] || "#888"}">${pos}</span>`;
@@ -273,7 +273,7 @@ function symmetricLineupHtml(homeTeamId, awayTeamId, week, data) {
 
   const streamed = new Set([...(home.streamed || []), ...(away.streamed || [])]);
   const keys = [...new Set([...Object.keys(home.slots || {}), ...Object.keys(away.slots || {})])].sort(
-    (a, b) => sortByPositionOrder(a, b, (s) => s.replace(/\d+$/, "")) || a.localeCompare(b)
+    (a, b) => sortSlots(a, b) || a.localeCompare(b)
   );
 
   const playerCell = (pid) => {

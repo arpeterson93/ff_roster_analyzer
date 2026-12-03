@@ -410,7 +410,7 @@ export function renderHistory(container, data, slug) {
         });
       });
     });
-    return { out, positions: ["QB", "RB", "WR", "TE", "K", "DST"].filter((p) => positions.has(p)) };
+    return { out, positions: ["QB", "RB", "WR", "TE", "DST", "K"].filter((p) => positions.has(p)) };
   }
   function viewPos() {
     const { out, positions } = posAggregate();

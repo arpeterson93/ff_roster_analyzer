@@ -37,7 +37,7 @@ _ELIGIBILITY = {
     "OP": {"QB", "RB", "WR", "TE"}, "SUPERFLEX": {"QB", "RB", "WR", "TE"},
 }
 _BENCH = {"BE", "IR", "BN"}
-_POS_ORDER = ["QB", "RB", "WR", "TE", "K", "DST"]
+_POS_ORDER = ["QB", "RB", "WR", "TE", "DST", "K"]
 
 
 def _r(x, nd=2):
