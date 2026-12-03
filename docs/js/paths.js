@@ -384,7 +384,7 @@ export function renderPaths(container, data, slug, { teamId } = {}) {
     const picksOnly = conditionMask(simAll, st.picks).mask;
     const pfLadder = rest ? pfAvgLadder(simAll, tid, picksOnly) : [];
     const medAvg = rest ? pfAvgMedian(simAll, tid, picksOnly) : null;
-    const pfLabel = pfMask ? `${escapeHtml(teamName(tid))} averages${st.pfMode === "atleast" ? "at least" : "at most"} ${fmt(st.pfThr, 1)} a game` : "";
+    const pfLabel = pfMask ? `${escapeHtml(teamName(tid))} averages ${st.pfMode === "atleast" ? "at least" : "at most"} ${fmt(st.pfThr, 1)} a game` : "";
     const metricLabel = st.metric === "bye" ? "Bye" : "Playoff";
     const { mask, count } = conditionMask(sim, st.picks);
     const odds = teamOdds(sim, tid, mask);

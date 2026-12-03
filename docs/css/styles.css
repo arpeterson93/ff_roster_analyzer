@@ -844,6 +844,17 @@ thead .sticky-col-first { z-index: 2; }
    left-aligned as before - the input's own text stays left-justified
    inside it (the default for text inputs), only the BOX itself is pinned
    to the right edge of the panel. */
+/* Number inputs (Paths' avg points/game, History's what-if points, ...) match the selects instead of the
+   browser's bright white default. color-scheme keeps the native spinner arrows legible in dark mode. */
+input[type="number"] {
+  padding: 6px 10px; border-radius: 8px; border: 1px solid var(--border);
+  background: var(--card); color: var(--ink-900); font-family: inherit; min-width: 0;
+  color-scheme: light dark;
+}
+:root[data-theme="light"] input[type="number"] { color-scheme: light; }
+:root[data-theme="dark"] input[type="number"] { color-scheme: dark; }
+input[type="number"]:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+
 .select-row input[type="search"] {
   padding: 6px 10px; border-radius: 8px; border: 1px solid var(--border);
   background: var(--card); color: var(--ink-900); min-width: 0; width: 140px;
