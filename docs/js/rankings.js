@@ -520,11 +520,26 @@ function sortableThHtml(c) {
 
 // A three-state filter toggle, same look and cycle as the Trade Calculator's player pickers:
 // empty = off, green check = show only these, red cross = hide these. `label` is what shows; `name` is the tooltip.
+function triParts(name, value) {
+  return {
+    state: value === 1 ? "include" : value === -1 ? "exclude" : "off",
+    glyph: value === 1 ? "&#10003;" : value === -1 ? "&#10005;" : "",
+    hint: value === 1 ? `Showing only ${name} - click to hide them instead` : value === -1 ? `Hiding ${name} - click to clear` : `Click to show only ${name}`,
+    aria: `${name}: ${value === 1 ? "only" : value === -1 ? "hidden" : "off"}`,
+  };
+}
 function triFilterHtml(key, label, name, value) {
-  const state = value === 1 ? "include" : value === -1 ? "exclude" : "off";
-  const glyph = value === 1 ? "&#10003;" : value === -1 ? "&#10005;" : "";
-  const hint = value === 1 ? `Showing only ${name} - click to hide them instead` : value === -1 ? `Hiding ${name} - click to clear` : `Click to show only ${name}`;
-  return `<button type="button" class="tri-filter filter-checkbox" data-tri="${key}" title="${escapeHtml(hint)}" aria-label="${escapeHtml(name + ": " + (value === 1 ? "only" : value === -1 ? "hidden" : "off"))}"><span class="trade-pick trade-pick-${state}">${glyph}</span> ${label}</button>`;
+  const t = triParts(name, value);
+  return `<button type="button" class="tri-filter filter-checkbox" data-tri="${key}" data-name="${escapeHtml(name)}" title="${escapeHtml(t.hint)}" aria-label="${escapeHtml(t.aria)}"><span class="trade-pick trade-pick-${t.state}">${t.glyph}</span> ${label}</button>`;
+}
+// Repaints one toggle in place (the filter row itself is not rebuilt when only the table re-renders).
+function triFilterRepaint(btn, value) {
+  const t = triParts(btn.dataset.name, value);
+  const box = btn.querySelector(".trade-pick");
+  box.className = `trade-pick trade-pick-${t.state}`;
+  box.innerHTML = t.glyph;
+  btn.title = t.hint;
+  btn.setAttribute("aria-label", t.aria);
 }
 
 function filteredSortedRows(data, filters, watched, targeted) {
@@ -814,6 +829,7 @@ export function renderRankings(container, data, slug) {
       btn.addEventListener("click", () => {
         const key = btn.dataset.tri;
         filters[key] = filters[key] === 0 ? 1 : filters[key] === 1 ? -1 : 0; // off -> only -> exclude -> off
+        triFilterRepaint(btn, filters[key]);
         render(container, data, filters, watched, targeted);
       });
     });
