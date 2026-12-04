@@ -272,9 +272,36 @@ function symmetricLineupHtml(homeTeamId, awayTeamId, week, data) {
   if (!home || !away) return `<p class="muted small">No projection for this week.</p>`;
 
   const streamed = new Set([...(home.streamed || []), ...(away.streamed || [])]);
-  const keys = [...new Set([...Object.keys(home.slots || {}), ...Object.keys(away.slots || {})])].sort(
-    (a, b) => sortSlots(a, b) || a.localeCompare(b)
-  );
+
+  // Starter rows come from the league's FIXED slot config (meta.slots), not
+  // from whichever keys each team's lineup happens to carry: a live ESPN
+  // lineup only numbers the slots it actually filled (one FLEX filled ->
+  // "FLEX", two -> "FLEX1"/"FLEX2"), so unioning the two teams' keys gave a
+  // team with an empty FLEX slot an extra, misaligned FLEX row. Each side's
+  // players are grouped by base position (in slot-number order) and dealt
+  // into that base's fixed rows; an empty slot is just a blank cell.
+  const groupByBase = (slots) => {
+    const groups = new Map();
+    Object.keys(slots || {})
+      .sort((a, b) => sortSlots(a, b) || a.localeCompare(b))
+      .forEach((key) => {
+        const base = key.replace(/\d+$/, "");
+        if (!groups.has(base)) groups.set(base, []);
+        groups.get(base).push(slots[key]);
+      });
+    return groups;
+  };
+  const homeByBase = groupByBase(home.slots);
+  const awayByBase = groupByBase(away.slots);
+  const rowCounts = new Map();
+  Object.entries(data.meta.slots || {}).forEach(([label, count]) => {
+    const base = slotBase(label);
+    rowCounts.set(base, (rowCounts.get(base) || 0) + count);
+  });
+  // Safety net: a lineup holding more players at a base than the config
+  // allows (e.g. a league settings change mid-season) still shows them all.
+  [homeByBase, awayByBase].forEach((g) => g.forEach((pids, base) => rowCounts.set(base, Math.max(rowCounts.get(base) || 0, pids.length))));
+  const starterBases = [...rowCounts.keys()].sort((a, b) => sortSlots(a, b) || a.localeCompare(b));
 
   const playerCell = (pid) => {
     if (!pid) return "";
@@ -312,7 +339,11 @@ function symmetricLineupHtml(homeTeamId, awayTeamId, week, data) {
     </tr>`;
   };
 
-  const starterRows = keys.map((key) => lineupRow((home.slots || {})[key], (away.slots || {})[key], key.replace(/\d+$/, ""))).join("");
+  const starterRows = starterBases
+    .flatMap((base) =>
+      Array.from({ length: rowCounts.get(base) }, (_, i) => lineupRow((homeByBase.get(base) || [])[i], (awayByBase.get(base) || [])[i], base))
+    )
+    .join("");
 
   // Bench sizes/order between the two teams have no natural row-for-row
   // pairing the way starting slots do - paired by position in the list
