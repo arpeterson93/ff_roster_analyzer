@@ -2116,6 +2116,13 @@ def run_league(
     for p in players_out:
         p["on_waivers"] = bool(waiver_clears) and p["fantasy_team_id"] is None and p["espn_id"] in waiver_clears
         p["waiver_clears"] = waiver_clears[p["espn_id"]] if p["on_waivers"] else None
+    # The league's regular waiver-run weekday(s) - lets Rankings split "On
+    # Waivers" into clears-at-the-weekly-run vs. clears-early (off-cycle).
+    try:
+        meta["waiver_process_days"] = client.get_waiver_process_days()
+    except Exception as exc:
+        logger.warning("failed to fetch waiver process days: %s", exc)
+        meta["waiver_process_days"] = []
 
     if "faab" not in skip:
         faab_week_started = nd.week_for_kickoff(datetime.now(timezone.utc), schedules_current, season)

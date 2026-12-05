@@ -381,6 +381,15 @@ class EspnClient:
         budget = (data.get("settings", {}).get("acquisitionSettings", {}) or {}).get("acquisitionBudget")
         return float(budget) if budget else None
 
+    def get_waiver_process_days(self) -> list[str]:
+        """Weekdays the league's regular waiver run processes, e.g. ["THURSDAY"]
+        (acquisitionSettings.waiverProcessDays, verified live 2026-12-04). A
+        player whose waiverProcessDate falls on any other day clears off-cycle
+        (a mid-week drop's own waiverHours window), before the next regular run."""
+        data = self._league.espn_request.league_get(params={"view": "mSettings"})
+        days = (data.get("settings", {}).get("acquisitionSettings", {}) or {}).get("waiverProcessDays") or []
+        return [str(d).upper() for d in days]
+
     def get_waiver_status_espn_ids(self) -> set[int]:
         """ESPN ids of players currently on waivers - see get_waiver_clear_times."""
         return set(self.get_waiver_clear_times())

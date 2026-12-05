@@ -4,7 +4,7 @@ import {
   pointsWeeksAgo, seasonAvgPoints, seasonTotalPoints, seasonTotalXfp, weatherCellHtml, rosCellHtml, projectedCellHtml,
   snapPct, attPct, tgtPct, airYardPct, shortName, statsWindowStart, statsWindowWeeks,
 } from "./colors.js";
-import { isIrEligible, waiverLabel } from "./availability.js";
+import { isIrEligible, waiverLabel, regularWaiverDays, waiverTiming, shortWeekdays } from "./availability.js";
 import { openPlayerModal } from "./playermodal.js";
 import { openPointsAgainstModal } from "./pointsagainstmodal.js";
 import { loadWatchlist, setWatched, WATCHLIST_CHANGED } from "./watchlist.js";
@@ -545,6 +545,7 @@ function triFilterRepaint(btn, value) {
 function filteredSortedRows(data, filters, watched, targeted) {
   const search = filters.search.trim().toLowerCase();
   const yourTeamId = getYourTeam(data.meta.slug);
+  const regularDays = regularWaiverDays(data.players, data.meta);
   let rows = data.players.filter((p) => {
     if (search && !p.name.toLowerCase().includes(search)) return false;
     // My Team is additive, not exclusive: with Ownership (Available/Owned)
@@ -561,7 +562,8 @@ function filteredSortedRows(data, filters, watched, targeted) {
       const isMyTeam = filters.myTeamOnly === 1 && p.fantasy_team_id === yourTeamId;
       const ownershipOk =
         filters.ownership === "available" ? p.fantasy_team_id === null  // includes players on waivers
-        : filters.ownership === "waivers" ? p.on_waivers
+        : filters.ownership === "waivers-regular" ? waiverTiming(p, regularDays) === "regular"
+        : filters.ownership === "waivers-early" ? waiverTiming(p, regularDays) === "early"
         : filters.ownership === "owned" ? p.fantasy_team_id !== null
         : true;
       const passesAvailWatch =
@@ -741,6 +743,8 @@ export function renderRankings(container, data, slug) {
   const yourTeamId = getYourTeam(slug);
   const positions = ["ALL", ...[...new Set([...data.meta.positions, "FLEX"])].sort((a, b) => sortByPositionOrder(a, b))];
   const nflTeams = ["ALL", ...new Set(data.players.map((p) => p.nfl_team).filter(Boolean))].sort();
+  // Regular waiver-run weekday(s), e.g. "Thu" - labels the two On Waivers sub-options.
+  const waiverDayLabel = shortWeekdays(regularWaiverDays(data.players, data.meta));
   const weekOptions = [];
   for (let w = 1; w <= data.meta.current_week; w++) weekOptions.push(w);
 
@@ -762,7 +766,8 @@ export function renderRankings(container, data, slug) {
           <span class="filter-group"><label class="filter-label">Status</label><select id="rankings-ownership-filter">
             <option value="all">All</option>
             <option value="available">Available</option>
-            <option value="waivers">On Waivers</option>
+            <option value="waivers-regular" title="On waivers, clears at the weekly${waiverDayLabel ? ` ${waiverDayLabel}` : ""} waiver run">Waivers</option>
+            <option value="waivers-early" title="On waivers, clears before the weekly${waiverDayLabel ? ` ${waiverDayLabel}` : ""} waiver run (mid-week drop)">Off-Cycle</option>
             <option value="owned">Owned</option>
           </select></span>
           ${triFilterHtml("irOnly", "IR-Eligible", "IR-Eligible", filters.irOnly)}
