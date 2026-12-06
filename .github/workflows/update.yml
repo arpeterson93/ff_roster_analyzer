@@ -180,6 +180,15 @@ jobs:
         if: needs.gate.outputs.stage == 'live'
         run: python -m engine.live
 
+      # A full/refresh keeps the current week's live.json (only an earlier week's is deleted), but live
+      # ticks only run in game windows - so between games its ESPN lineups go stale and the Schedule tab
+      # keeps showing them. Re-tick leagues whose week has already started (never one that hasn't: a
+      # tick would flip the Schedule to "started" early). Failure here must not fail the build.
+      - name: Refresh live lineups (week already started)
+        if: needs.gate.outputs.stage != 'live'
+        continue-on-error: true
+        run: python -m engine.live --refresh-existing
+
       - name: Push this run's output to site-data
         run: |
           git config --global user.name "github-actions[bot]"

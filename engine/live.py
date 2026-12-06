@@ -90,6 +90,16 @@ def _slots_from_pids(pids_by_base: dict[str, list[str]]) -> dict[str, str]:
     return slots
 
 
+def has_current_week_live(out_dir: Path) -> bool:
+    """True if this league already has a live.json for meta.json's current week - i.e. the week has
+    kicked off and a gameday tick has run. A full/refresh run keeps that file (it only deletes an
+    earlier week's), so without a re-tick its lineups go stale between game windows."""
+    try:
+        return _load_json(out_dir / "live.json").get("week") == _load_json(out_dir / "meta.json").get("current_week")
+    except (OSError, ValueError):
+        return False
+
+
 def run_league(cfg: dict, data_root: Path, id_map: ids_mod.IdMap, remaining_frac: dict[str, float], *, force: bool) -> None:
     from engine import standings_stage
     from ingest.espn_client import EspnClient
@@ -245,6 +255,8 @@ def main() -> int:
     parser.add_argument("--league", default=None, help="league slug; omit to run every configured league")
     parser.add_argument("--data", default="docs/data")
     parser.add_argument("--gate", action="store_true", help="only check whether there's a live game worth a tick")
+    parser.add_argument("--refresh-existing", action="store_true",
+                        help="only tick leagues that already have this week's live.json (run after a full/refresh so its ESPN lineups aren't left stale)")
     parser.add_argument("--force", action="store_true", help="bypass the per-league week-mismatch skip check")
     args = parser.parse_args()
 
@@ -269,6 +281,9 @@ def main() -> int:
 
     any_failed = False
     for cfg in configs:
+        if args.refresh_existing and not has_current_week_live(data_root / cfg["slug"]):
+            logger.info("live: %s has no live.json for the current week - nothing to refresh", cfg["slug"])
+            continue
         try:
             run_league(cfg, data_root, id_map, remaining_frac, force=args.force)
         except Exception:

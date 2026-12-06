@@ -937,6 +937,7 @@ input[type="number"]:focus { outline: 2px solid var(--accent); outline-offset: 1
 
 .watch-star { cursor: pointer; font-size: 15px; color: var(--ink-500); }
 .watch-star.watched { color: #d6a000; }
+.watch-filter-star { color: #d6a000; } /* Rankings Watch List filter label - same gold as a watched .watch-star */
 .player-modal-watch-star { margin-right: 4px; }
 
 /* Target list toggle (see playermodal.js's targetToggleHtml) - one glyph

@@ -772,7 +772,7 @@ export function renderRankings(container, data, slug) {
           </select></span>
           ${triFilterHtml("irOnly", "IR-Eligible", "IR-Eligible", filters.irOnly)}
           ${yourTeamId !== null ? triFilterHtml("myTeamOnly", "My Team", "My Team", filters.myTeamOnly) : ""}
-          ${yourTeamId !== null ? triFilterHtml("watchedOnly", "★", "Watch List", filters.watchedOnly) : ""}
+          ${yourTeamId !== null ? triFilterHtml("watchedOnly", `<span class="watch-filter-star">★</span>`, "Watch List", filters.watchedOnly) : ""}
           ${yourTeamId !== null ? triFilterHtml("targetOnly", "🎯", "Target list", filters.targetOnly) : ""}
         </div>
         <div class="modal-tabs" id="rankings-tabs">
