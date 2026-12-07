@@ -2,7 +2,7 @@ import { fmt, escapeHtml, getYourTeam } from "./state.js";
 import {
   POSITION_COLOR, INJURY_BADGE, impliedTotalCellHtml, opponentCellHtml, sortByPositionOrder, teamLabel,
   pointsWeeksAgo, seasonAvgPoints, seasonTotalPoints, seasonTotalXfp, weatherCellHtml, rosCellHtml, projectedCellHtml,
-  snapPct, attPct, tgtPct, airYardPct, shortName, statsWindowStart, statsWindowWeeks,
+  snapPct, attPct, tgtPct, airYardPct, shortName, statsWindowStart, statsWindowWeeks, teamCode,
 } from "./colors.js";
 import { isIrEligible, waiverLabel, regularWaiverDays, waiverTiming, shortWeekdays } from "./availability.js";
 import { openPlayerModal } from "./playermodal.js";
@@ -111,7 +111,7 @@ function commonColumns(data, watched) {
       rawTd: true,
       fmt: (v, p) => `<td class="rankings-player-col"><span class="pos-tag" style="background:${POSITION_COLOR[p.position] || "#888"}">${p.position}</span> <span class="full-name">${escapeHtml(v)}</span><span class="short-name">${escapeHtml(shortName(v))}</span> ${healthBadge(p.injury_status)}</td>`,
     },
-    { key: "nfl_team", label: "Team" },
+    { key: "nfl_team", label: "Team", fmt: (v) => (v ? teamCode(v) : "–") },
   ];
 }
 
@@ -760,7 +760,7 @@ export function renderRankings(container, data, slug) {
         <div class="select-row rankings-filters" id="rankings-filters">
           <input type="search" id="rankings-search" class="filter-search" placeholder="Search players..." autocomplete="off" value="${escapeHtml(filters.search)}" />
           <span class="filter-group"><label class="filter-label">Position</label><select id="rankings-pos-filter">${positions.map((p) => `<option value="${p}">${p}</option>`).join("")}</select></span>
-          <span class="filter-group"><label class="filter-label">Team</label><select id="rankings-team-filter">${nflTeams.map((t) => `<option value="${t}">${t}</option>`).join("")}</select></span>
+          <span class="filter-group"><label class="filter-label">Team</label><select id="rankings-team-filter">${nflTeams.map((t) => `<option value="${t}">${teamCode(t)}</option>`).join("")}</select></span>
           ${filters.tab === "stats" ? `<span class="filter-group filter-stats-week"><label class="filter-label">Week</label><select id="rankings-stats-week"><option value="season">Season</option><option value="last">Last N games</option>${weekOptions.map((w) => `<option value="${w}">Week ${w}</option>`).join("")}</select></span>` : ""}
           ${filters.tab === "stats" && isLast ? `<span class="filter-group filter-stats-week"><label class="filter-label">Games back</label><span class="stepper"><button type="button" class="stepper-btn" data-last-step="-1" aria-label="Fewer weeks">&minus;</button><span class="stepper-val" id="rankings-last-n">${filters.lastN}</span><button type="button" class="stepper-btn" data-last-step="1" aria-label="More weeks">+</button></span></span>` : ""}
           <span class="filter-group"><label class="filter-label">Status</label><select id="rankings-ownership-filter">

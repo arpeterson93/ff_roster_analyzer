@@ -1,5 +1,5 @@
 import { escapeHtml, getYourTeam } from "./state.js";
-import { POSITION_COLOR } from "./colors.js";
+import { POSITION_COLOR, teamCode } from "./colors.js";
 import { loadWatchlist } from "./watchlist.js";
 import { metricsForPlayers } from "./metrics.js";
 
@@ -185,7 +185,7 @@ export function renderTrends(container, data) {
   }
 
   function pickerRowHtml(p) {
-    return `<div class="compare-search-result" data-pick-player="${p.id}">${posTag(p.position)} ${escapeHtml(p.name)} <span class="muted small">${escapeHtml(p.nfl_team || "")}</span></div>`;
+    return `<div class="compare-search-result" data-pick-player="${p.id}">${posTag(p.position)} ${escapeHtml(p.name)} <span class="muted small">${escapeHtml(teamCode(p.nfl_team))}</span></div>`;
   }
 
   // Default (empty search box) view: My Team/Watch List/Targets, each a

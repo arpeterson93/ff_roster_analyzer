@@ -1,5 +1,5 @@
 import { fmt, escapeHtml, getYourTeam, setYourTeam } from "./state.js";
-import { POSITION_COLOR, INJURY_BADGE, impliedTotalCellHtml, opponentCellHtml, formatKickoff, shortName, sortByPositionOrder, sortSlots, teamLabel, playerPhotoHtml, weeklyProjection, pointsWeeksAgo, seasonAvgPoints, xfpWeeksAgo, seasonAvgXfp, weatherCellHtml, rosCellHtml } from "./colors.js";
+import { teamCode, POSITION_COLOR, INJURY_BADGE, impliedTotalCellHtml, opponentCellHtml, formatKickoff, shortName, sortByPositionOrder, sortSlots, teamLabel, playerPhotoHtml, weeklyProjection, pointsWeeksAgo, seasonAvgPoints, xfpWeeksAgo, seasonAvgXfp, weatherCellHtml, rosCellHtml } from "./colors.js";
 import { openPlayerModal } from "./playermodal.js";
 import { openPointsAgainstModal } from "./pointsagainstmodal.js";
 
@@ -23,7 +23,7 @@ function healthBadge(status) {
 // uses, rather than hiding data Opp doesn't need hiding.
 function playerMetaLine(p) {
   const parts = [];
-  if (p.nfl_team) parts.push(escapeHtml(p.nfl_team));
+  if (p.nfl_team) parts.push(escapeHtml(teamCode(p.nfl_team)));
   if (p.percent_owned) parts.push(`${fmt(p.percent_owned, 0)}% Rost`);
   if (p.percent_started) parts.push(`${fmt(p.percent_started, 0)}% Start`);
   return parts.join(" · ");

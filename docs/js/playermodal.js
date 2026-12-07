@@ -1,5 +1,5 @@
 import { fmt, escapeHtml, getYourTeam } from "./state.js";
-import { POSITION_COLOR, opponentCellHtml, teamLabel, playerPhotoHtml, weeklyProjection, colorForRatio, ratioForRank, snapPct, attPct, tgtPct, airYardPct, seasonTotalPoints, seasonAvgPoints } from "./colors.js";
+import { teamCode, POSITION_COLOR, opponentCellHtml, teamLabel, playerPhotoHtml, weeklyProjection, colorForRatio, ratioForRank, snapPct, attPct, tgtPct, airYardPct, seasonTotalPoints, seasonAvgPoints } from "./colors.js";
 import { waiverLabel } from "./availability.js";
 import { openModal, closeModal } from "./modal.js";
 import { blocksForPosition, groupedHeaderHtml, statCellsHtml } from "./statcolumns.js";
@@ -1530,7 +1530,7 @@ function playerModalHeaderHtml(player, data, { showCompareTrigger = true } = {})
     <div class="player-modal-header">
       ${playerPhotoHtml(player, "player-photo-lg")}
       <div>
-        <h2><span class="pos-tag" style="background:${color}">${player.position}</span> ${escapeHtml(player.name)} <span class="muted small">${escapeHtml(player.nfl_team || "")}</span></h2>
+        <h2><span class="pos-tag" style="background:${color}">${player.position}</span> ${escapeHtml(player.name)} <span class="muted small">${escapeHtml(teamCode(player.nfl_team))}</span></h2>
         <p class="muted small">${watchStarHtml(player, data)}${targetToggleHtml(player, data)}${team ? escapeHtml(teamLabel(team)) : waiverLabel(player) || "Free agent"} · Bye ${player.bye ?? "–"}</p>
       </div>
       ${
@@ -1709,7 +1709,7 @@ function wireCompareTrigger(scopeEl, player, data) {
       ? matches
           .map((p) => {
             const c = POSITION_COLOR[p.position] || "#888";
-            return `<div class="compare-search-result" data-compare-pick="${p.id}"><span class="pos-tag" style="background:${c}">${p.position}</span> ${escapeHtml(p.name)} <span class="muted small">${escapeHtml(p.nfl_team || "")}</span></div>`;
+            return `<div class="compare-search-result" data-compare-pick="${p.id}"><span class="pos-tag" style="background:${c}">${p.position}</span> ${escapeHtml(p.name)} <span class="muted small">${escapeHtml(teamCode(p.nfl_team))}</span></div>`;
           })
           .join("")
       : `<p class="muted small">No players found.</p>`;

@@ -15,6 +15,10 @@ const RED = [192, 57, 43];
 const AMBER = [214, 155, 31];
 const GREEN = [47, 158, 92];
 
+// NFL team code as shown on screen. The data keeps nflverse's "LA" for the Rams (ids, joins, color lookups all
+// use it); only what the user reads says "LAR". Wrap every place that prints a team code in this.
+export const teamCode = (code) => (code === "LA" ? "LAR" : code || "");
+
 // Canonical display order for positions app-wide (lineup slots, rankings
 // filter, depth tables): QB, RB, WR, TE, FLEX, DST, K.
 export const POSITION_ORDER = ["QB", "RB", "WR", "TE", "FLEX", "DST", "K"];
@@ -287,7 +291,7 @@ export function airYardPct(p, statsWeek, currentWeek) {
 // instead (keyed off nfl_team; ESPN's logo path accepts both "was" and
 // "wsh" for Washington, so no per-team alias table is needed).
 export function playerPhotoUrl(p) {
-  if (p.position === "DST") return p.nfl_team ? `https://a.espncdn.com/i/teamlogos/nfl/500/${p.nfl_team.toLowerCase()}.png` : null;
+  if (p.position === "DST") return p.nfl_team ? `https://a.espncdn.com/i/teamlogos/nfl/500/${teamCode(p.nfl_team).toLowerCase()}.png` : null;
   return p.espn_id ? `https://a.espncdn.com/i/headshots/nfl/players/full/${p.espn_id}.png` : null;
 }
 
@@ -380,7 +384,7 @@ export function chartTeamColor(abbr, bg = "#ffffff") {
 // fonts finish loading, since text width can change when they do.
 const NFL_ABBREVS = [
   "ARI", "ATL", "BAL", "BUF", "CAR", "CHI", "CIN", "CLE", "DAL", "DEN", "DET", "GB", "HOU", "IND", "JAX", "KC",
-  "LA", "LAC", "LV", "MIA", "MIN", "NE", "NO", "NYG", "NYJ", "PHI", "PIT", "SEA", "SF", "TB", "TEN", "WAS",
+  "LAR", "LAC", "LV", "MIA", "MIN", "NE", "NO", "NYG", "NYJ", "PHI", "PIT", "SEA", "SF", "TB", "TEN", "WAS",
 ];
 
 export function fitOppPillWidth() {
@@ -414,7 +418,7 @@ if (typeof document !== "undefined") {
 // teams - see ratioForRank).
 export function opponentCellHtml(weekEntry) {
   if (!weekEntry || !weekEntry.opponent) return `<span class="muted">BYE</span>`;
-  const label = (weekEntry.home === false ? "@" : "") + weekEntry.opponent;
+  const label = (weekEntry.home === false ? "@" : "") + teamCode(weekEntry.opponent);
   const hasRank = weekEntry.rank !== null && weekEntry.rank !== undefined;
   const color = colorForRatio(ratioForRank(weekEntry.rank));
   const rankTitle = hasRank ? `title="Matchup rank ${weekEntry.rank} of 32 (1 = best)"` : "";
@@ -430,7 +434,7 @@ export function opponentCellHtml(weekEntry) {
 // directly can splice it in as-is.
 export function rosCellHtml(weekEntry, position) {
   if (!weekEntry || !weekEntry.opponent) return `<td class="heat-cell ros-cell muted">BYE</td>`;
-  const label = (weekEntry.home === false ? "@" : "") + weekEntry.opponent;
+  const label = (weekEntry.home === false ? "@" : "") + teamCode(weekEntry.opponent);
   const hasRank = weekEntry.rank !== null && weekEntry.rank !== undefined;
   const color = colorForRatio(ratioForRank(weekEntry.rank));
   const rankTitle = hasRank ? `title="Matchup rank ${weekEntry.rank} of 32 (1 = best)"` : "";
@@ -447,7 +451,7 @@ export function rosCellHtml(weekEntry, position) {
 // projected point value as the headline number instead of the bare rank.
 export function projectedCellHtml(weekEntry, position) {
   if (!weekEntry || !weekEntry.opponent) return `<td class="heat-cell ros-cell muted">BYE</td>`;
-  const label = (weekEntry.home === false ? "@" : "") + weekEntry.opponent;
+  const label = (weekEntry.home === false ? "@" : "") + teamCode(weekEntry.opponent);
   const hasRank = weekEntry.rank !== null && weekEntry.rank !== undefined;
   const color = colorForRatio(ratioForRank(weekEntry.rank));
   const rankTitle = hasRank ? `title="Matchup rank ${weekEntry.rank} of 32 (1 = best)"` : "";

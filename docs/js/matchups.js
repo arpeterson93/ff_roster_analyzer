@@ -1,5 +1,5 @@
 import { fmt, escapeHtml } from "./state.js";
-import { colorForRatio, ratioForRank, chartTeamColor } from "./colors.js";
+import { colorForRatio, ratioForRank, chartTeamColor, teamCode } from "./colors.js";
 import { openPointsAgainstModal } from "./pointsagainstmodal.js";
 
 // Sort indicator + clickable <th>, same convention rankings.js's own
@@ -122,7 +122,7 @@ function allPositionsByWeek(data) {
 // Small line-graph icon next to a team name: opens the PA Chart view for that
 // team at the position currently selected (see renderMatchups' wiring).
 function chartIconHtml(team) {
-  return `<span class="chart-icon" data-chart-team="${escapeHtml(team)}" role="button" tabindex="0" title="Weekly points-against chart" aria-label="Weekly points-against chart for ${escapeHtml(team)}"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 2v12h12"/><path d="M4.5 10.5l3-3.5 2.5 2 3.5-5"/></svg></span>`;
+  return `<span class="chart-icon" data-chart-team="${escapeHtml(team)}" role="button" tabindex="0" title="Weekly points-against chart" aria-label="Weekly points-against chart for ${escapeHtml(teamCode(team))}"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 2v12h12"/><path d="M4.5 10.5l3-3.5 2.5 2 3.5-5"/></svg></span>`;
 }
 
 // Expected-source twin of recent_results' opp_avg_excl, which only exists for ACTUAL points.
@@ -224,7 +224,7 @@ function paByPositionTable(matchups, positions, basis, type, sortState, oppAvgFo
           </td>`;
         })
         .join("");
-      return `<tr><td>${escapeHtml(t)} ${chartIconHtml(t)}</td>${cells}</tr>`;
+      return `<tr><td>${escapeHtml(teamCode(t))} ${chartIconHtml(t)}</td>${cells}</tr>`;
     })
     .join("");
   return `<table><thead>${header}</thead><tbody>${rows}</tbody></table>`;
@@ -297,7 +297,7 @@ function paByWeekTable(byPositionForPos, sortState, clickable = true) {
         .join("");
       const factorNote = ` <span class="muted small" title="Opponent-adjustment factor: league average / Opp Avg - Raw Avg &times; this = Avg Adjusted">(&times;${fmt(byPositionForPos[t].pa_factor ?? 1.0, 2)})</span>`;
       // ALL has no per-position detail to open, so its rows aren't clickable (the chart icon still works).
-      return `<tr ${clickable ? `data-team="${escapeHtml(t)}" class="clickable-row"` : ""}><td class="cell-center">${rankByTeam.get(t)}</td><td>${escapeHtml(t)} ${chartIconHtml(t)}</td><td class="cell-center">${fmt(rawAvgByTeam[t], 1)}</td><td class="cell-center">${fmt(byPositionForPos[t].opp_avg_excl ?? 0, 1)}${factorNote}</td><td class="cell-center"><strong>${fmt(adjAvgByTeam[t], 1)}</strong></td><td class="cell-center"><strong>${addAvgByTeam[t] > 0 ? "+" : ""}${fmt(addAvgByTeam[t], 1)}</strong></td>${cells}</tr>`;
+      return `<tr ${clickable ? `data-team="${escapeHtml(t)}" class="clickable-row"` : ""}><td class="cell-center">${rankByTeam.get(t)}</td><td>${escapeHtml(teamCode(t))} ${chartIconHtml(t)}</td><td class="cell-center">${fmt(rawAvgByTeam[t], 1)}</td><td class="cell-center">${fmt(byPositionForPos[t].opp_avg_excl ?? 0, 1)}${factorNote}</td><td class="cell-center"><strong>${fmt(adjAvgByTeam[t], 1)}</strong></td><td class="cell-center"><strong>${addAvgByTeam[t] > 0 ? "+" : ""}${fmt(addAvgByTeam[t], 1)}</strong></td>${cells}</tr>`;
     })
     .join("");
   return `<table>${header}<tbody>${rows}</tbody></table>`;
@@ -492,13 +492,13 @@ function scheduleWeeklyGrid(data, pos, windowKey, metric, sortState) {
         .map((w) => {
           const c = r.byWeek[w];
           if (!c) return `<td class="muted cell-center">BYE</td>`;
-          const tip = `Wk ${w}: ${c.away ? "at" : "vs"} ${c.opp} - allows ${fmtV(c.value)} (${metric === "diff" ? "+/- vs expected" : "pts/g"}), #${c.rank} of ${n}`;
+          const tip = `Wk ${w}: ${c.away ? "at" : "vs"} ${teamCode(c.opp)} - allows ${fmtV(c.value)} (${metric === "diff" ? "+/- vs expected" : "pts/g"}), #${c.rank} of ${n}`;
           // Click the opponent's cell -> that defense's points-against modal for this position (none exists for ALL).
           const clickAttrs = pos === ALL_POS ? 'class="heat-cell ros-cell"' : `class="heat-cell ros-cell clickable-row" data-team="${escapeHtml(c.opp)}" data-pos="${pos}"`;
-          return `<td ${clickAttrs} style="background:${colorForRatio(ratioForRank(c.rank, n))}" title="${escapeHtml(tip)}"><div class="ros-opp">${c.away ? "@" : ""}${escapeHtml(c.opp)}</div><div class="heat-sub">${fmtV(c.value)} &middot; #${c.rank}</div></td>`;
+          return `<td ${clickAttrs} style="background:${colorForRatio(ratioForRank(c.rank, n))}" title="${escapeHtml(tip)}"><div class="ros-opp">${c.away ? "@" : ""}${escapeHtml(teamCode(c.opp))}</div><div class="heat-sub">${fmtV(c.value)} &middot; #${c.rank}</div></td>`;
         })
         .join("");
-      return `<tr><td>${escapeHtml(r.team)}</td>${avgCell}${cells}</tr>`;
+      return `<tr><td>${escapeHtml(teamCode(r.team))}</td>${avgCell}${cells}</tr>`;
     })
     .join("");
   return `<table><thead>${header}</thead><tbody>${body}</tbody></table>`;
@@ -523,7 +523,7 @@ function scheduleStrengthTable(data, positions, windowKey, metric, sortState) {
           return `<td class="heat-cell" style="background:${colorForRatio(ratioForRank(r.rank[col], n))}"><div>${fmtV(r.avg[col])}</div><div class="heat-sub">#${r.rank[col]}</div></td>`;
         })
         .join("");
-      return `<tr><td>${escapeHtml(r.team)}</td><td class="cell-center">${r.games}</td>${cells}</tr>`;
+      return `<tr><td>${escapeHtml(teamCode(r.team))}</td><td class="cell-center">${r.games}</td>${cells}</tr>`;
     })
     .join("");
   return `<table><thead>${header}</thead><tbody>${body}</tbody></table>`;
@@ -644,7 +644,7 @@ export function renderMatchups(container, data) {
       const mode = chartModeSelect.value;
       const probe = chartSeriesFor("", pos, data, mode);
       const prevTeam = teamSelect.value;
-      teamSelect.innerHTML = probe.teams.map((t) => `<option value="${escapeHtml(t)}">${escapeHtml(t)}</option>`).join("");
+      teamSelect.innerHTML = probe.teams.map((t) => `<option value="${escapeHtml(t)}">${escapeHtml(teamCode(t))}</option>`).join("");
       if (probe.teams.includes(prevTeam)) teamSelect.value = prevTeam;
       if (pendingChartTeam && probe.teams.includes(pendingChartTeam)) teamSelect.value = pendingChartTeam;
       pendingChartTeam = null;
@@ -670,7 +670,7 @@ export function renderMatchups(container, data) {
         chartInstance = new window.Chart(canvas.getContext("2d"), {
           type: "line",
           data: {
-            labels: series.weeks.map((w, i) => `Wk ${w} ${series.opponents[i] || ""}`),
+            labels: series.weeks.map((w, i) => `Wk ${w} ${teamCode(series.opponents[i])}`),
             datasets: [
               { label: `${teamSelect.value} ${pos} points ${mode === "offense" ? "scored" : "allowed"}`, data: series.points, borderColor: teamColor, backgroundColor: teamColor, tension: 0.2 },
               {

@@ -1,5 +1,6 @@
 import { fmt, escapeHtml } from "./state.js";
 import { openModal } from "./modal.js";
+import { teamCode } from "./colors.js";
 import { blocksForPosition, groupedHeaderHtml, statCellsHtml } from "./statcolumns.js";
 
 function opponentLabel(wk) {
@@ -8,7 +9,7 @@ function opponentLabel(wk) {
   // a future bye week, same "BYE" convention colors.js uses for the ROS
   // schedule cells elsewhere on the site.
   if (!wk.opponent) return `<span class="muted">BYE</span>`;
-  return (wk.home === false ? "@" : "") + escapeHtml(wk.opponent);
+  return (wk.home === false ? "@" : "") + escapeHtml(teamCode(wk.opponent));
 }
 
 function render(position, weekDetail, expandedWeek) {
@@ -48,7 +49,7 @@ export function openPointsAgainstModal(team, position, data) {
 
   function draw() {
     openModal(`
-      <h2>${escapeHtml(team)} vs. ${position} <span class="muted small">(${season})</span></h2>
+      <h2>${escapeHtml(teamCode(team))} vs. ${position} <span class="muted small">(${season})</span></h2>
       ${position === "DST" ? '<p class="muted small">One row per week - a defense is a single unit, not many players.</p>' : ""}
       ${render(position, weekDetail, state.expandedWeek)}
     `);
