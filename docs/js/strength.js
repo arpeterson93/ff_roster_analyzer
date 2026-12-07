@@ -217,6 +217,48 @@ function leagueWideTable(data, yourTeamId) {
   return `<table class="sticky-col-table">${header}${rows}</table>`;
 }
 
+// Team x remaining week: each cell is that week's whole optimal-lineup projection (lineups.json's per-week total,
+// bye / ruled-out slots filled from waivers - the same lineups the ROS table above averages). The Avg/Wk column is
+// that table's own Total (summed from the same slot_strength numbers, so the two can't disagree), and rows sort the
+// same way. Colored by the spread within each column, like the ROS table.
+function weeklyProjectionTable(data, yourTeamId) {
+  const weeks = [];
+  for (let w = data.meta.current_week; w <= data.meta.final_week; w++) weeks.push(w);
+  const slots = data.teams[0]?.slot_labels || [];
+  const avgFor = (t) => slots.reduce((acc, slot) => acc + (t.slot_strength[slot]?.ppw || 0), 0);
+  const weekTotal = (t, w) => data.lineups[String(t.team_id)]?.weeks?.[String(w)]?.total;
+  const rangeOf = (vals) => {
+    const real = vals.filter((v) => v !== undefined && v !== null);
+    return { min: Math.min(...real), max: Math.max(...real) };
+  };
+  const ranges = new Map(weeks.map((w) => [w, rangeOf(data.teams.map((t) => weekTotal(t, w)))]));
+  const avgRange = rangeOf(data.teams.map(avgFor));
+  const heat = (v, { min, max }) => colorForRatio(max > min ? (v - min) / (max - min) : 0.5);
+
+  // A rule between the last regular-season week and the first playoff week.
+  const edge = (w) => (w === data.meta.reg_season_count && w < data.meta.final_week ? " block-end" : "");
+  const header = `<tr><th class="sticky-col-first">Team</th>${weeks
+    .map((w) => `<th class="${edge(w).trim()}"${w > data.meta.reg_season_count ? ` title="Fantasy playoffs"` : ""}>Wk ${w}</th>`)
+    .join("")}<th>Avg/Wk</th></tr>`;
+  const rows = data.teams
+    .slice()
+    .sort((a, b) => avgFor(b) - avgFor(a))
+    .map((t) => {
+      const cells = weeks
+        .map((w) => {
+          const v = weekTotal(t, w);
+          if (v === undefined || v === null) return `<td class="${edge(w).trim()}">–</td>`;
+          return `<td class="heat-cell${edge(w)}" style="background:${heat(v, ranges.get(w))}">${fmt(v, 1)}</td>`;
+        })
+        .join("");
+      const avg = avgFor(t);
+      const isYours = t.team_id === yourTeamId;
+      return `<tr class="${isYours ? "your-team-row" : ""}"><td class="sticky-col-first">${isYours ? "<strong>" : ""}${escapeHtml(teamLabel(t))}${isYours ? "</strong>" : ""}</td>${cells}<td class="heat-cell" style="background:${heat(avg, avgRange)}"><strong>${fmt(avg, 1)}</strong></td></tr>`;
+    })
+    .join("");
+  return `<table class="sticky-col-table">${header}${rows}</table>`;
+}
+
 // Team x Position heatmap of the NEW replacement-value calc (see
 // docs/js/trade.js's positionValueMatrix docstring for the full
 // derivation) - the same {startingValue, depthValue, total} the Trade
@@ -341,6 +383,11 @@ export function renderStrength(container, data, slug) {
     <div class="card card-medium">
       <h2>ROS Projected Points/Week</h2>
       <div class="table-wrap">${leagueWideTable(data, Number(team.team_id))}</div>
+    </div>
+    <div class="card card-medium">
+      <h2>Projected Points</h2>
+      <p class="muted small">Each team's best-lineup projection for every remaining week. Avg/Wk matches the Total above.</p>
+      <div class="table-wrap">${weeklyProjectionTable(data, Number(team.team_id))}</div>
     </div>
     <div class="card card-medium">
       <h2>Team Value</h2>
