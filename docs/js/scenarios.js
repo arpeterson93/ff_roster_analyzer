@@ -262,9 +262,8 @@ export function renderScenarios(container, data, slug) {
     container.innerHTML = `
       <div class="card">
         <h2>Playoff scenarios <span class="muted small">(${weeksLeft} week${weeksLeft === 1 ? "" : "s"} left &middot; top ${sc.playoffCount} make it &middot; top ${sc.byeSeeds} get a bye &middot; all ${sc.N.toLocaleString()} result combinations)</span></h2>
-        <p class="small muted">Exact, not simulated: every combination of the remaining results is seeded with the league's real tiebreakers. Percentages weight each combination by the games' win probabilities. A spot decided by points scored counts as locked once the chance of winning that tiebreak is at least
-          <select id="scn-lock">${[0.8, 0.9, 0.95, 0.99].map((v) => `<option value="${v}"${v === st.lock ? " selected" : ""}>${fmt(v * 100, 0)}%</option>`).join("")}</select>
-          (shown as "PF").</p>
+        <p class="small muted">Exact, not simulated: every combination of the remaining results is seeded with the league's real tiebreakers. Percentages weight each combination by the games' win probabilities. A spot decided by points scored counts as locked (shown as "PF") once the chance of winning that tiebreak is at least the threshold below.</p>
+        <div class="select-row"><span class="filter-group"><label class="filter-label" for="scn-lock">PF lock threshold</label><select id="scn-lock">${[0.8, 0.9, 0.95, 0.99].map((v) => `<option value="${v}"${v === st.lock ? " selected" : ""}>${fmt(v * 100, 0)}%</option>`).join("")}</select></span></div>
         <div class="table-wrap">
           <table class="standings-table scn-table">
             <thead><tr><th>Seed</th><th>Team</th><th>Record</th><th>PF</th><th>Playoff%</th><th>Bye%</th><th>Div%</th><th>Status</th><th>What it takes</th></tr></thead>
