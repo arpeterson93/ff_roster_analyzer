@@ -13,12 +13,14 @@ from engine.standings import (
     SeedConfig,
     SeedTeamState,
     TeamState,
+    bracket_bye_count,
     bracket_rounds,
     compute_current_seeds,
     matchup_win_probability,
     simulate_playoffs,
     encode_paths,
 )
+from engine.scenarios import build_scenarios
 from ingest.settings_sheet import parse_seeding_config
 
 
@@ -156,6 +158,7 @@ def standings_outputs(
     *,
     week_started: bool,
     paths_out: dict | None = None,
+    scenarios_out: dict | None = None,
 ) -> tuple[list[dict], list[dict]]:
     """(schedule_out, standings_out) - real records/seeds plus simulated
     playoff odds. `week_started` gates the current week's matchup rows'
@@ -166,7 +169,8 @@ def standings_outputs(
     nightly run before kickoff doesn't show a spurious 0-0 "(live)" score.
 
     paths_out: optional dict, filled with the sim_paths.json payload (see
-    engine.standings.encode_paths) when passed."""
+    engine.standings.encode_paths) when passed. scenarios_out: likewise for scenarios.json (engine.scenarios), left
+    empty when more than two regular-season weeks remain."""
     remaining = [
         RemainingMatchup(week=m.week, home_team_id=m.home_team_id, away_team_id=m.away_team_id)
         for m in espn_matchups if not m.played and m.week <= settings.reg_season_count
@@ -255,6 +259,15 @@ def standings_outputs(
     )
     if paths_out is not None:
         paths_out.update(encode_paths(raw_paths))
+    if scenarios_out is not None:
+        scenarios = build_scenarios(
+            team_states, remaining, sim_team_week_mean, sim_team_week_sd,
+            {(r["week"], r["home_team_id"], r["away_team_id"]): r["home_win_pct"] for r in schedule_out if not r["played"]},
+            playoff_team_count=settings.playoff_team_count, bye_seeds=bracket_bye_count(settings.playoff_team_count),
+            seed_configs=seed_configs, division_tiebreak_order=division_tiebreak_order, seed=sim_cfg["seed"],
+        )
+        if scenarios:
+            scenarios_out.update(scenarios)
 
     seed_team_states = [
         SeedTeamState(

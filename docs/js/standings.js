@@ -1,8 +1,9 @@
 import { fmt, escapeHtml, getYourTeam } from "./state.js";
-import { colorForRatio, teamLabel } from "./colors.js";
+import { teamLabel } from "./colors.js";
 import { scoreOf } from "./schedule.js";
 import { renderPaths } from "./paths.js";
 import { renderRetro } from "./oddsretro.js";
+import { renderScenarios } from "./scenarios.js";
 
 // Sort indicator + clickable <th> - same tiny local convention matchups.js's
 // own sortTh/toggleSort/sortRows twin uses (kept as a self-contained copy
@@ -73,17 +74,17 @@ function thruWinProb(row, data) {
   return p === undefined ? null : p;
 }
 
-function seedBar(seedProbs) {
-  const seeds = Object.keys(seedProbs).sort((a, b) => Number(a) - Number(b));
-  const segments = seeds
-    .map((s) => {
-      const pct = seedProbs[s] * 100;
-      if (pct < 0.5) return "";
-      const ratio = 1 - (Number(s) - 1) / Math.max(1, seeds.length - 1);
-      return `<div style="width:${pct}%; background:${colorForRatio(ratio)};" title="Seed ${s}: ${fmt(pct, 0)}%"></div>`;
-    })
-    .join("");
-  return `<div style="display:flex; height:16px; border-radius:4px; overflow:hidden; width:160px;">${segments}</div>`;
+// Seed odds as numbers (#1..#N, then Miss = no playoff spot), each cell shaded by its probability. "<1" and ">99" stand in for
+// the extremes so a cell is never a misleading 0% / 100%; an impossible seed is left blank.
+function seedOddsCell(p, miss) {
+  if (p < 0.0005) return `<td class="seed-odds"></td>`;
+  const pct = p * 100;
+  const text = pct < 0.5 ? "&lt;1" : pct > 99.5 ? "&gt;99" : fmt(pct, 0);
+  const color = miss ? "var(--red-600)" : "var(--accent)";
+  return `<td class="seed-odds" style="background:color-mix(in srgb, ${color} ${Math.round(Math.min(1, p) * 70)}%, transparent)">${text}</td>`;
+}
+function seedKeys(data) {
+  return Array.from({ length: data.meta.playoff_team_count }, (_, i) => i + 1);
 }
 
 // Every sortable column keyed off the same merged {...standings row, ros}
@@ -113,6 +114,8 @@ function valueFor(row, key) {
   if (key === "divwin") return row.division_win_odds;
   if (key === "titlegame") return row.title_game_odds;
   if (key === "champ") return row.title_odds;
+  if (key === "miss") return 1 - Object.values(row.seed_probs).reduce((a, b) => a + b, 0);
+  if (key.startsWith("seedp")) return row.seed_probs[key.slice(5)] ?? 0;
   return null;
 }
 
@@ -124,6 +127,7 @@ export function renderStandings(container, data, slug) {
   container.innerHTML = `<div class="seg-toggle" role="tablist">
       <button data-view="table" class="${view === "table" ? "active" : ""}">Table</button>
       <button data-view="paths" class="${view === "paths" ? "active" : ""}">Paths</button>
+      <button data-view="scenarios" class="${view === "scenarios" ? "active" : ""}">Scenarios</button>
       <button data-view="retro" class="${view === "retro" ? "active" : ""}">Retrospective</button>
     </div><div id="standings-body"></div>`;
   container.querySelectorAll(".seg-toggle button").forEach((b) =>
@@ -134,6 +138,7 @@ export function renderStandings(container, data, slug) {
   );
   const body = container.querySelector("#standings-body");
   if (view === "paths") renderPaths(body, data, slug);
+  else if (view === "scenarios") renderScenarios(body, data, slug);
   else if (view === "retro") renderRetro(body, data, slug);
   else renderStandingsTable(body, data, slug, (teamId) => {
     viewBySlug.set(slug, "paths");
@@ -204,7 +209,7 @@ function renderStandingsTable(container, data, slug, openPaths) {
           <td>${fmt(s.bye_odds * 100, 0)}%</td>
           <td>${fmt(s.division_win_odds * 100, 0)}%</td>
           ${hasTitle ? `<td>${titleCell(s.title_game_odds)}</td><td>${titleCell(s.title_odds)}</td>` : ""}
-          <td>${seedBar(s.seed_probs)}</td>
+          ${seedKeys(data).map((n) => seedOddsCell(s.seed_probs[n] ?? 0, false)).join("")}${seedOddsCell(Math.max(0, 1 - Object.values(s.seed_probs).reduce((a, b) => a + b, 0)), true)}
         </tr>`;
       })
       .join("");
@@ -228,13 +233,14 @@ function renderStandingsTable(container, data, slug, openPaths) {
                 ${sortTh("Bye%", "bye", sortState, ` rowspan="2"`)}
                 ${sortTh("Div win%", "divwin", sortState, ` rowspan="2"`)}
                 ${hasTitle ? `${sortTh("Title game%", "titlegame", sortState, ` rowspan="2" title="Chance to reach the championship game (simulated through the playoff bracket)"`)}${sortTh("Champ%", "champ", sortState, ` rowspan="2" title="Chance to win the championship (simulated through the playoff bracket; set the reseed rule in Settings)"`)}` : ""}
-                <th rowspan="2">Seed dist.</th>
+                <th colspan="${seedKeys(data).length + 1}" title="Chance of finishing at each seed from the simulation; Miss = no playoff spot">Seed odds</th>
               </tr>
               <tr>
                 ${sortTh("Record", "cur_record", sortState)}${sortTh("PF", "cur_pf", sortState)}${sortTh("PA", "cur_pa", sortState, ` class="block-end"`)}
                 ${thruWeek === null ? "" : `${sortTh("Seed", "thru_seed", sortState)}${sortTh("Record", "thru_record", sortState)}${sortTh("WP", "thru_wp", sortState, ` title="Win probability for this week's game"`)}${sortTh("PF", "thru_pf", sortState)}${sortTh("PA", "thru_pa", sortState, ` class="block-end"`)}`}
                 ${sortTh("Record", "ros_record", sortState)}${sortTh("PF", "ros_pf", sortState)}${sortTh("PA", "ros_pa", sortState, ` class="block-end"`)}
                 ${sortTh("Record", "fin_record", sortState)}${sortTh("PF", "fin_pf", sortState)}${sortTh("PA", "fin_pa", sortState, ` class="block-end"`)}
+                ${seedKeys(data).map((n) => sortTh(`#${n}`, `seedp${n}`, sortState, ` class="seed-odds-th"`)).join("")}${sortTh("Miss", "miss", sortState, ` class="seed-odds-th"`)}
               </tr>
             </thead>
             <tbody>${rows}</tbody>
