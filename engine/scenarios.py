@@ -11,10 +11,13 @@ win probability.
 Points for can decide a seed outright (The O League's 6th seed is simply the highest-scoring team left), so it is
 bounded rather than ignored: a team's best case puts its final points at +5 SD and every other team's at -5 SD, its
 worst case the reverse. In even in the worst case -> 100; out even in the best case -> 0; anything between is
-resolved by sampling every team's final points (projected mean/SD), the same draws reused across outcomes."""
+resolved by sampling every team's final points. Those samples respect the outcome: a game's two scores are drawn
+GIVEN who won it (a loss comes with a lower score, as in the simulation), which matters whenever points decide a seed.
+The same random numbers are reused across outcomes."""
 from __future__ import annotations
 
 import base64
+from statistics import NormalDist
 
 import numpy as np
 
@@ -67,6 +70,26 @@ def _seed_season(w, p, a, division_ids, members_of, seed_configs, div_order, pla
     return seeds, div_winners
 
 
+def _conditional_scores(h_mean, h_sd, a_mean, a_sd, u, z):
+    """{home_won (0/1): (home scores, away scores)} for one game, each side's score Normal(mean, sd) conditioned on
+    that result. The margin D = home - away is drawn from its truncated normal (inverse CDF of the uniforms u), then
+    the home score given D (normals z), and away = home - D."""
+    var_h, var_a = h_sd**2, a_sd**2
+    var_d = var_h + var_a
+    if var_d <= 0:  # both sides final: the scores are what they are
+        same = (np.full(len(u), h_mean), np.full(len(u), a_mean))
+        return {0: same, 1: same}
+    margin = NormalDist(h_mean - a_mean, var_d**0.5)
+    p_away = margin.cdf(0.0)
+    out = {}
+    for home_won, lo, hi in ((0, 0.0, p_away), (1, p_away, 1.0)):
+        q = np.clip(lo + u * (hi - lo), 1e-12, 1 - 1e-12)
+        d = np.array([margin.inv_cdf(float(x)) for x in q])
+        home = h_mean + var_h / var_d * (d - (h_mean - a_mean)) + (var_h * var_a / var_d) ** 0.5 * z
+        out[home_won] = (home, home - d)
+    return out
+
+
 def _b64(arr: np.ndarray) -> str:
     return base64.b64encode(np.ascontiguousarray(arr, dtype=np.uint8).tobytes()).decode("ascii")
 
@@ -108,13 +131,20 @@ def build_scenarios(
             pf_mean[idx[tid]] += team_week_mean.get((tid, m.week), 0.0)
             pf_var[idx[tid]] += team_week_sd.get((tid, m.week), 0.0) ** 2
     pf_sd = np.sqrt(pf_var)
-    z = np.random.default_rng(seed).standard_normal((PF_DRAWS, n))
-    pf_draws = pf_mean + z * pf_sd  # (PF_DRAWS, n)
     pf_low, pf_high = pf_mean - _BOUND_SD * pf_sd, pf_mean + _BOUND_SD * pf_sd
 
     g_home = [idx[m.home_team_id] for m in games]
     g_away = [idx[m.away_team_id] for m in games]
     n_games = len(games)
+    rng = np.random.default_rng(seed)
+    g_scores = [
+        _conditional_scores(
+            team_week_mean.get((m.home_team_id, m.week), 0.0), team_week_sd.get((m.home_team_id, m.week), 0.0),
+            team_week_mean.get((m.away_team_id, m.week), 0.0), team_week_sd.get((m.away_team_id, m.week), 0.0),
+            rng.random(PF_DRAWS), rng.standard_normal(PF_DRAWS),
+        )
+        for m in games
+    ]
     n_out = 1 << n_games
 
     def classify(seeds, div_winners):
@@ -152,6 +182,11 @@ def build_scenarios(
         cert = np.where(lo, 100, np.where(hi, -1, 0)).astype(np.int16)  # -1 = depends on PF
         if (cert == -1).any():
             hits = np.zeros((3, n))
+            pf_draws = np.tile(base_pf, (PF_DRAWS, 1))  # (PF_DRAWS, n) final points given this outcome's winners
+            for g in range(n_games):
+                home, away = g_scores[g][(o >> g) & 1]
+                pf_draws[:, g_home[g]] += home
+                pf_draws[:, g_away[g]] += away
             for k in range(PF_DRAWS):
                 in_, bye, div = classify(*_seed_season(w, pf_draws[k], base_pa, division_ids, members_of, seed_configs, div_order, playoff_team_count))
                 hits[0] += in_
