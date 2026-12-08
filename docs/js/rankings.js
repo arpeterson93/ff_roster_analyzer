@@ -2,7 +2,7 @@ import { fmt, escapeHtml, getYourTeam } from "./state.js";
 import {
   POSITION_COLOR, INJURY_BADGE, impliedTotalCellHtml, opponentCellHtml, sortByPositionOrder, teamLabel,
   pointsWeeksAgo, seasonAvgPoints, seasonTotalPoints, seasonTotalXfp, weatherCellHtml, rosCellHtml, projectedCellHtml,
-  snapPct, attPct, tgtPct, airYardPct, shortName, statsWindowStart, statsWindowWeeks, teamCode,
+  snapPct, attPct, tgtPct, airYardPct, shortName, statsWindowStart, statsWindowWeeks, teamCode, formatKickoff,
 } from "./colors.js";
 import { isIrEligible, waiverLabel, regularWaiverDays, waiverTiming, shortWeekdays } from "./availability.js";
 import { openPlayerModal } from "./playermodal.js";
@@ -54,6 +54,27 @@ function weekEntryFor(p, week) {
 
 function thisWeekEntry(p, currentWeek) {
   return weekEntryFor(p, currentWeek);
+}
+
+// Kickoff filter choices: this week's real kickoff times, earliest first, with times within an hour of a window's
+// first game folded into it (Sunday's 3:05 and 3:25 are one "or later" choice).
+const KICKOFF_WINDOW_MS = 60 * 60 * 1000;
+function kickoffWindows(players, currentWeek) {
+  const times = players.map((p) => Date.parse(thisWeekEntry(p, currentWeek).kickoff)).filter((t) => !Number.isNaN(t));
+  const starts = [];
+  [...new Set(times)].sort((a, b) => a - b).forEach((t) => {
+    if (!starts.length || t - starts[starts.length - 1] > KICKOFF_WINDOW_MS) starts.push(t);
+  });
+  return starts.map((t) => new Date(t).toISOString());
+}
+
+// filter: "any", "upcoming" (not kicked off yet), or a window's start time (that game or any later one). A player
+// with no game this week only passes "any".
+function passesKickoff(p, filter, currentWeek) {
+  if (filter === "any") return true;
+  const t = Date.parse(thisWeekEntry(p, currentWeek).kickoff);
+  if (Number.isNaN(t)) return false;
+  return filter === "upcoming" ? t > Date.now() : t >= Date.parse(filter);
 }
 
 // This league's passing scoring is precise enough (e.g. 0.04/yard) that
@@ -117,7 +138,7 @@ function commonColumns(data, watched) {
 
 // ---------- Overview ----------
 
-function overviewColumns(data) {
+function overviewColumns(data, filters) {
   const cw = data.meta.current_week;
   // Set by engine/pipeline.py's _compute_faab_estimates whenever
   // pull_current_week_bids.py actually ran for this week (reserved "_meta"
@@ -129,7 +150,7 @@ function overviewColumns(data) {
   return [
     {
       key: "_opp", label: "Opp", sortable: false,
-      fmt: (_v, p) => `<span data-opp-cell data-team="${escapeHtml(thisWeekEntry(p, cw).opponent || "")}" data-pos="${p.position}">${opponentCellHtml(thisWeekEntry(p, cw))}</span>`,
+      fmt: (_v, p) => `<span data-opp-cell data-team="${escapeHtml(thisWeekEntry(p, cw).opponent || "")}" data-pos="${p.position}">${opponentCellHtml(thisWeekEntry(p, cw))}</span>${filters.kickoff !== "any" ? `<div class="muted small">${formatKickoff(thisWeekEntry(p, cw).kickoff) || ""}</div>` : ""}`,
     },
     {
       // actual is only populated once nflverse has that specific player's
@@ -575,6 +596,7 @@ function filteredSortedRows(data, filters, watched, targeted) {
       if (!isMyTeam && !passesAvailWatch) return false;
     }
     if (filters.team !== "ALL" && p.nfl_team !== filters.team) return false;
+    if (!passesKickoff(p, filters.kickoff, data.meta.current_week)) return false;
     if (filters.position === "ALL") return true;
     if (filters.position === "FLEX") return FLEX_POSITIONS.includes(p.position);
     return p.position === filters.position;
@@ -728,7 +750,7 @@ function render(container, data, filters, watched, targeted) {
   const rerender = () => render(container, data, filters, watched, targeted);
 
   if (filters.tab === "overview") {
-    renderFlatTable(wrap, data, filters, watched, targeted, [...commonColumns(data, watched), ...overviewColumns(data)]);
+    renderFlatTable(wrap, data, filters, watched, targeted, [...commonColumns(data, watched), ...overviewColumns(data, filters)]);
   } else if (filters.tab === "schedule") {
     renderFlatTable(wrap, data, filters, watched, targeted, [...commonColumns(data, watched), ...scheduleColumns(data)]);
   } else if (filters.tab === "projections") {
@@ -748,7 +770,8 @@ export function renderRankings(container, data, slug) {
   const weekOptions = [];
   for (let w = 1; w <= data.meta.current_week; w++) weekOptions.push(w);
 
-  const filters = { tab: "overview", position: "ALL", ownership: "all", team: "ALL", watchedOnly: 0, targetOnly: 0, irOnly: 0, myTeamOnly: 0, search: "", statsWeek: "season", lastN: 3 };
+  const filters = { tab: "overview", position: "ALL", ownership: "all", team: "ALL", kickoff: "any", watchedOnly: 0, targetOnly: 0, irOnly: 0, myTeamOnly: 0, search: "", statsWeek: "season", lastN: 3 };
+  const kickoffs = kickoffWindows(data.players, data.meta.current_week);
   let watched = new Set();
   let targeted = new Set();
 
@@ -761,6 +784,7 @@ export function renderRankings(container, data, slug) {
           <input type="search" id="rankings-search" class="filter-search" placeholder="Search players..." autocomplete="off" value="${escapeHtml(filters.search)}" />
           <span class="filter-group"><label class="filter-label">Position</label><select id="rankings-pos-filter">${positions.map((p) => `<option value="${p}">${p}</option>`).join("")}</select></span>
           <span class="filter-group"><label class="filter-label">Team</label><select id="rankings-team-filter">${nflTeams.map((t) => `<option value="${t}">${teamCode(t)}</option>`).join("")}</select></span>
+          ${kickoffs.length ? `<span class="filter-group"><label class="filter-label">Kickoff</label><select id="rankings-kickoff-filter" title="This week's games, in your local time"><option value="any">Any time</option><option value="upcoming">Not started yet</option>${kickoffs.map((k) => `<option value="${k}">${formatKickoff(k)} or later</option>`).join("")}</select></span>` : ""}
           ${filters.tab === "stats" ? `<span class="filter-group filter-stats-week"><label class="filter-label">Week</label><select id="rankings-stats-week"><option value="season">Season</option><option value="last">Last N games</option>${weekOptions.map((w) => `<option value="${w}">Week ${w}</option>`).join("")}</select></span>` : ""}
           ${filters.tab === "stats" && isLast ? `<span class="filter-group filter-stats-week"><label class="filter-label">Games back</label><span class="stepper"><button type="button" class="stepper-btn" data-last-step="-1" aria-label="Fewer weeks">&minus;</button><span class="stepper-val" id="rankings-last-n">${filters.lastN}</span><button type="button" class="stepper-btn" data-last-step="1" aria-label="More weeks">+</button></span></span>` : ""}
           <span class="filter-group"><label class="filter-label">Status</label><select id="rankings-ownership-filter">
@@ -830,6 +854,14 @@ export function renderRankings(container, data, slug) {
       filters.team = e.target.value;
       render(container, data, filters, watched, targeted);
     });
+    const kickoffEl = container.querySelector("#rankings-kickoff-filter");
+    if (kickoffEl) {
+      kickoffEl.value = filters.kickoff;
+      kickoffEl.addEventListener("change", (e) => {
+        filters.kickoff = e.target.value;
+        render(container, data, filters, watched, targeted);
+      });
+    }
     container.querySelectorAll("[data-tri]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const key = btn.dataset.tri;
