@@ -370,7 +370,7 @@ export function renderStrength(container, data, slug) {
 
   container.innerHTML = `
     <div class="card card-compact">
-      <div class="select-row"><label>Your team:</label> ${teamSelect(data, slug, team.team_id)}</div>
+      <div class="select-row"><span class="filter-group"><label class="filter-label">Your team</label>${teamSelect(data, slug, team.team_id)}</span></div>
       <h2>Starting Lineup vs. League Avg</h2>
       ${positionBarsHtml(team.slot_strength, computeTotalStrength(data, team))}
       <h3>Value (Points Above Replacement)</h3>

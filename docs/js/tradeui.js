@@ -662,16 +662,16 @@ export function renderTrade(container, data) {
       </div>
       <div class="card">
         <div class="select-row">
-          <span class="trade-select-group">
-            <label>Team A:</label>
+          <span class="filter-group trade-select-group">
+            <label class="filter-label">Team A</label>
             <select id="trade-team-a">${teams.map((t) => `<option value="${t.team_id}" ${t.team_id === state.teamA ? "selected" : ""}>${escapeHtml(teamLabel(t))}</option>`).join("")}</select>
           </span>
-          <span class="trade-select-group">
-            <label>Team B:</label>
+          <span class="filter-group trade-select-group">
+            <label class="filter-label">Team B</label>
             <select id="trade-team-b">${teams.map((t) => `<option value="${t.team_id}" ${t.team_id === state.teamB ? "selected" : ""}>${escapeHtml(teamLabel(t))}</option>`).join("")}</select>
           </span>
-          <span class="trade-select-group">
-            <label>Sort:</label>
+          <span class="filter-group trade-select-group">
+            <label class="filter-label">Sort</label>
             <select id="trade-sort-mode">
               <option value="position" ${state.sortMode === "position" ? "selected" : ""}>Position</option>
               <option value="value" ${state.sortMode === "value" ? "selected" : ""}>Value</option>

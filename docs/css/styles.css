@@ -859,32 +859,33 @@ thead .sticky-col-first { z-index: 2; }
 .select-row.faabl-log-filters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; align-items: end; }
 .select-row.faabl-log-filters select, .select-row.faabl-log-filters input[type="search"] { width: 100%; box-sizing: border-box; min-width: 0; margin-left: 0; }
 .select-row.faabl-log-filters input[type="search"] { grid-column: 1 / -1; }
-.select-row select { padding: 6px 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--card); color: var(--ink-900); }
-/* Rankings' Position/Team/Status/Week selects - a small label stacked
-   above the select (unlike .trade-select-group's side-by-side label),
-   so what each dropdown actually filters on reads at a glance instead of
-   needing to be inferred from its own option list. */
+/* The one dropdown box style, for every <select> on the site. */
+select { padding: 6px 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--card); color: var(--ink-900); font-family: inherit; }
+/* The one dropdown label style: a small label stacked above its select, so what each dropdown filters on reads
+   at a glance. .filter-wrap groups several of them that show/hide together without adding a box of its own. */
 .filter-group { display: flex; flex-direction: column; gap: 2px; }
+.filter-wrap { display: contents; }
+.filter-group[hidden], .filter-wrap[hidden] { display: none; }
+/* A checkbox sharing a row with labelled selects lines up with the select boxes, not their labels. */
+.select-row-check { align-self: flex-end; padding-bottom: 7px; }
 .filter-label { font-size: 10px; color: var(--ink-500); text-transform: uppercase; letter-spacing: 0.03em; }
-/* Trade Calculator's Team A/Team B/Sort label+select pairs - grouped into
-   one flex item each (see tradeui.js) so a pair never splits across lines
-   on its own; the mobile rule below forces one full-width group per line. */
-.trade-select-group { display: inline-flex; align-items: center; gap: 8px; }
 /* margin-left: auto pushes just this control (and nothing before it) to
    the far right of the row, leaving the position/team/checkbox filters
    left-aligned as before - the input's own text stays left-justified
    inside it (the default for text inputs), only the BOX itself is pinned
    to the right edge of the panel. */
-/* Number inputs (Paths' avg points/game, History's what-if points, ...) match the selects instead of the
-   browser's bright white default. color-scheme keeps the native spinner arrows legible in dark mode. */
-input[type="number"] {
+/* Text and number inputs (Settings' names, Paths' avg points/game, History's what-if points, ...) match the
+   selects instead of the browser's bright white default. color-scheme keeps the native spinner arrows legible
+   in dark mode. */
+input[type="text"], input[type="number"] {
   padding: 6px 10px; border-radius: 8px; border: 1px solid var(--border);
   background: var(--card); color: var(--ink-900); font-family: inherit; min-width: 0;
   color-scheme: light dark;
 }
 :root[data-theme="light"] input[type="number"] { color-scheme: light; }
 :root[data-theme="dark"] input[type="number"] { color-scheme: dark; }
-input[type="number"]:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+input[type="text"]:focus, input[type="number"]:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+input[type="text"]:disabled { opacity: 0.6; }
 
 .select-row input[type="search"] {
   padding: 6px 10px; border-radius: 8px; border: 1px solid var(--border);
@@ -1229,15 +1230,12 @@ details[open] summary { margin-bottom: 8px; }
      and the third alone). */
   .trade-select-group { flex: 1 0 100%; }
 
-  /* Start/Sit's Team/Week row: drop the label text (the selects' own values
-     are self-explanatory - a manager name, a week number) and let the team
-     select's owner name truncate with an ellipsis instead of pushing the
-     Week select onto its own line, so both stay on one row. */
+  /* Start/Sit's Team/Week stay on one row: a long team name truncates with an ellipsis instead of pushing
+     Week onto its own line. */
   #tab-startsit .select-row { flex-wrap: nowrap; }
-  #tab-startsit .select-row label { display: none; }
-  #tab-startsit .select-row select { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-  #tab-startsit #startsit-team-select { flex: 3 1 0; }
-  #tab-startsit #startsit-week-select { flex: 1 1 0; min-width: 64px; }
+  #tab-startsit .select-row select { min-width: 0; width: 100%; overflow: hidden; text-overflow: ellipsis; }
+  #tab-startsit .select-row .filter-group:first-child { flex: 3 1 0; min-width: 0; }
+  #tab-startsit .select-row .filter-group:last-child { flex: 1 1 0; min-width: 64px; }
   .mobile-line { display: block; }
 
   /* Schedule specifically (not every tab) gives up the page's normal side
@@ -1690,7 +1688,7 @@ details[open] summary { margin-bottom: 8px; }
   border-bottom: 2px solid transparent;
 }
 .history-tabs button.active { color: var(--accent); border-bottom-color: var(--accent); font-weight: 600; }
-.history-tabs .history-scope { margin-left: auto; padding-bottom: 4px; }
+.history-tabs .history-scope { margin-left: auto; padding-bottom: 6px; }
 
 /* History tab tables: centered values like the other stat tables, team name left-aligned. */
 #tab-history table th, #tab-history table td { text-align: center; }

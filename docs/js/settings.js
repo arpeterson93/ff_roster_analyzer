@@ -139,12 +139,11 @@ export function renderSettings(container, data) {
     <div class="card">
       <h2>Display</h2>
       <div class="select-row">
-        <label>Theme:</label>
-        <select id="theme-select">
+        <span class="filter-group"><label class="filter-label">Theme</label><select id="theme-select">
           <option value="system">Match system</option>
           <option value="light">Light</option>
           <option value="dark">Dark</option>
-        </select>
+        </select></span>
       </div>
     </div>
     <div class="card">

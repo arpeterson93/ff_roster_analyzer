@@ -563,8 +563,7 @@ export function renderSchedule(container, data, slug) {
         <h2>Schedule</h2>
         <p class="muted small">Click a matchup to see each team's lineup that week - the actual ESPN-set starters for played weeks, optimal projected lineups for the current/future weeks.</p>
         <div class="select-row">
-          <label>Team:</label>
-          <select id="schedule-team-filter"><option value="ALL">All teams</option>${teamOptions}</select>
+          <span class="filter-group"><label class="filter-label">Team</label><select id="schedule-team-filter"><option value="ALL">All teams</option>${teamOptions}</select></span>
         </div>
         <div class="table-wrap">
           <table class="schedule-table">

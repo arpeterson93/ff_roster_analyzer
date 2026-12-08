@@ -538,52 +538,52 @@ export function renderMatchups(container, data) {
   container.innerHTML = `
     <div class="card">
       <div class="select-row">
-        <label>View:</label>
+        <span class="filter-group"><label class="filter-label">View</label>
         <select id="matchups-view-select">
           <option value="position">PA by Position</option>
           <option value="week">PA by Week</option>
           <option value="chart">PA Chart</option>
           <option value="schedule">PA Schedule</option>
-        </select>
-        <span id="matchups-pos-wrap"><label>Position:</label>
+        </select></span>
+        <span class="filter-group" id="matchups-pos-wrap"><label class="filter-label">Position</label>
           <select id="matchups-pos-select">${[...positions, ...(offensePositionsOf(data).length ? [ALL_POS] : [])].map((p) => `<option value="${p}">${p}</option>`).join("")}</select>
         </span>
-        <span id="matchups-team-wrap" hidden><label>Team:</label>
-          <select id="matchups-team-select"></select>
-          <select id="matchups-chart-mode" title="Which side of the matchup to chart">
+        <span class="filter-wrap" id="matchups-team-wrap" hidden>
+          <span class="filter-group"><label class="filter-label">Team</label><select id="matchups-team-select"></select></span>
+          <span class="filter-group"><label class="filter-label">Side</label><select id="matchups-chart-mode" title="Which side of the matchup to chart">
             <option value="defense">Defense: points allowed</option>
             <option value="offense">Offense: points scored</option>
-          </select>
+          </select></span>
         </span>
-        <span id="matchups-sched-wrap" hidden>
-          <label>Position:</label>
-          <select id="matchups-sched-pos-select">${[["summary", "All positions"], ...positions.map((p) => [p, p]), ...(offensePositionsOf(data).length ? [[ALL_POS, ALL_POS]] : [])].map(([v, l]) => `<option value="${v}">${l}</option>`).join("")}</select>
-          <label>Window:</label>
+        <span class="filter-wrap" id="matchups-sched-wrap" hidden>
+          <span class="filter-group"><label class="filter-label">Position</label>
+          <select id="matchups-sched-pos-select">${[["summary", "All positions"], ...positions.map((p) => [p, p]), ...(offensePositionsOf(data).length ? [[ALL_POS, ALL_POS]] : [])].map(([v, l]) => `<option value="${v}">${l}</option>`).join("")}</select></span>
+          <span class="filter-group"><label class="filter-label">Window</label>
           <select id="matchups-window-select">
             <option value="faced">Faced to date</option>
             <option value="reg">Rest of regular season</option>
             <option value="playoffs">Fantasy playoffs</option>
-          </select>
-          <label>Metric:</label>
+          </select></span>
+          <span class="filter-group"><label class="filter-label">Metric</label>
           <select id="matchups-metric-select">
             <option value="diff">+/- vs expected</option>
             <option value="raw">Raw pts allowed/g</option>
-          </select>
+          </select></span>
         </span>
-        <span id="matchups-basis-wrap"><label>Basis:</label>
+        <span class="filter-group" id="matchups-basis-wrap"><label class="filter-label">Basis</label>
           <select id="matchups-basis-select">
             <option value="season">Season</option>
             <option value="l5">Last 5 weeks</option>
           </select>
         </span>
-        <span id="matchups-type-wrap"><label>Type:</label>
+        <span class="filter-group" id="matchups-type-wrap"><label class="filter-label">Type</label>
           <select id="matchups-type-select">
             <option value="raw">Raw</option>
             <option value="adj">Opp-Adjusted (&times;)</option>
             <option value="add">Opp-Adjusted (+/-)</option>
           </select>
         </span>
-        <span id="matchups-source-wrap"><label>Data:</label>
+        <span class="filter-group" id="matchups-source-wrap"><label class="filter-label">Data</label>
           <select id="matchups-source-select">
             <option value="actual">Actual</option>
             <option value="expected">Expected</option>

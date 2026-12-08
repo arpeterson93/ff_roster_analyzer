@@ -124,7 +124,7 @@ export function renderHistory(container, data, slug) {
   const mgrLabel = (m) => (m === yourManager ? `<strong>${escapeHtml(m)}</strong>` : escapeHtml(m));
   const rowClass = (m) => (m === yourManager ? ` class="your-team-row"` : "");
   const focusSelect = () =>
-    `<label class="muted small">Team <select data-focus>${managers.map((m) => `<option ${m === state.focus ? "selected" : ""}>${escapeHtml(m)}</option>`).join("")}</select></label>`;
+    `<div class="select-row"><span class="filter-group"><label class="filter-label">Team</label><select data-focus>${managers.map((m) => `<option ${m === state.focus ? "selected" : ""}>${escapeHtml(m)}</option>`).join("")}</select></span></div>`;
 
   // Seasons that actually contain a block for the current scope.
   const scopedSeasons = () => (state.scope === ALL ? seasonKeys : [state.scope]);
@@ -188,10 +188,12 @@ export function renderHistory(container, data, slug) {
     const active = rows.filter((r) => r.active);
     const inactive = rows.filter((r) => !r.active);
     return `<div class="card">
-      <h2>All-Time
-        <label class="muted small">From <select data-at-from>${seasonKeys.map((y) => `<option ${Number(y) === (state.atFrom ?? firstSeason) ? "selected" : ""}>${y}</option>`).join("")}</select></label>
-        <label class="muted small">to <select data-at-to>${seasonKeys.map((y) => `<option ${Number(y) === (state.atTo ?? lastSeason) ? "selected" : ""}>${y}</option>`).join("")}</select></label>
-        <label class="muted small"><input type="checkbox" data-playoffs ${state.playoffs ? "checked" : ""}> include playoff/consolation games</label></h2>
+      <h2>All-Time</h2>
+      <div class="select-row">
+        <span class="filter-group"><label class="filter-label">From</label><select data-at-from>${seasonKeys.map((y) => `<option ${Number(y) === (state.atFrom ?? firstSeason) ? "selected" : ""}>${y}</option>`).join("")}</select></span>
+        <span class="filter-group"><label class="filter-label">To</label><select data-at-to>${seasonKeys.map((y) => `<option ${Number(y) === (state.atTo ?? lastSeason) ? "selected" : ""}>${y}</option>`).join("")}</select></span>
+        <label class="muted small select-row-check"><input type="checkbox" data-playoffs ${state.playoffs ? "checked" : ""}> include playoff/consolation games</label>
+      </div>
       <div class="table-wrap"><table class="history-alltime-table">${head}<tbody>${body(active)}${inactive.length ? `<tr><td colspan="${ALL_COLS.length}" class="muted small">Inactive managers</td></tr>${body(inactive)}` : ""}</tbody></table></div>
     </div>
     <div class="card"><h2>Win % vs average win confidence</h2>
@@ -267,7 +269,7 @@ export function renderHistory(container, data, slug) {
         <div class="table-wrap" style="margin-top:12px"><table><thead><tr><th>Team</th><th colspan="${p.weeks.length}">PA rank by week</th></tr><tr><th></th>${p.weeks.map((w) => `<th>${w}</th>`).join("")}</tr></thead><tbody>
         ${teams.map(([m, t]) => `<tr${rowClass(m)}><td>${mgrLabel(m)}</td>${rankCells(t.pa_rank)}</tr>`).join("")}
         </tbody></table></div></div>
-        <div class="card"><h2>Weekly rank – ${escapeHtml(state.focus)} ${focusSelect()}</h2>${chartBox("hc-power", 280)}</div>`;
+        <div class="card"><h2>Weekly rank – ${escapeHtml(state.focus)}</h2>${focusSelect()}${chartBox("hc-power", 280)}</div>`;
     }
     // All seasons: one row per manager, one column per season (avg PF rank), plus totals.
     const agg = managers.map((m) => {
@@ -280,7 +282,7 @@ export function renderHistory(container, data, slug) {
       <div class="table-wrap"><table><thead><tr><th>Team</th>${seasons.map((s) => `<th>${s}</th>`).join("")}<th>Avg PF rk</th><th>Avg PA rk</th><th>Exp. wins</th><th>Seasons</th></tr></thead><tbody>
       ${agg.map((r) => `<tr${rowClass(r.m)}><td>${mgrLabel(r.m)}</td>${r.per.map((t) => `<td ${t ? heat(t.avg_pf_rank, 1, 12, true) : ""}>${t ? fmt(t.avg_pf_rank, 1) : "–"}</td>`).join("")}<td>${fmt(r.pfRk, 2)}</td><td>${fmt(r.paRk, 2)}</td><td>${fmt(r.exp, 1)}</td><td>${r.seasons}</td></tr>`).join("")}
       </tbody></table></div></div>
-      <div class="card"><h2>Avg PF rank by season – ${escapeHtml(state.focus)} ${focusSelect()}</h2>${chartBox("hc-power", 280)}</div>`;
+      <div class="card"><h2>Avg PF rank by season – ${escapeHtml(state.focus)}</h2>${focusSelect()}${chartBox("hc-power", 280)}</div>`;
   }
   function afterPower() {
     if (state.scope !== ALL) {
@@ -376,7 +378,7 @@ export function renderHistory(container, data, slug) {
       <div class="table-wrap"><table><thead><tr><th>Team</th><th>MER</th><th>Actual pts</th><th>Optimal pts</th><th>Left on bench</th></tr></thead><tbody>
       ${teams.map((t) => { const a = agg[t]; return `<tr${rowClass(t)}><td>${mgrLabel(t)}</td><td ${heat(a.actual / a.optimal, 0.8, 1)}>${pct(a.actual / a.optimal)}</td><td>${fmt(a.actual, 1)}</td><td>${fmt(a.optimal, 1)}</td><td>${fmt(a.optimal - a.actual, 1)}</td></tr>`; }).join("")}
       </tbody></table></div></div>
-      <div class="card"><h2>${state.scope === ALL ? "MER by season" : "MER by week"} – ${escapeHtml(state.focus)} ${focusSelect()}</h2>${chartBox("hc-mer", 280)}</div>`;
+      <div class="card"><h2>${state.scope === ALL ? "MER by season" : "MER by week"} – ${escapeHtml(state.focus)}</h2>${focusSelect()}${chartBox("hc-mer", 280)}</div>`;
   }
   function afterMer() {
     let labels, points;
@@ -423,7 +425,7 @@ export function renderHistory(container, data, slug) {
       ${teams.map((m) => `<tr${rowClass(m)}><td>${mgrLabel(m)}</td>${positions.map((p) => { const v = per(m, p, k); const [lo, hi] = range(p, k); return `<td ${heat(v, lo, hi, invert)}>${fmt(v, 1)}</td>`; }).join("")}<td>${fmt(sum(positions.map((p) => per(m, p, k) || 0)), 1)}</td></tr>`).join("")}
       </tbody></table></div></div>`;
     return `${table("for", "Points for by position", false)}${table("against", "Points against by position", true)}
-      <div class="card"><h2>${escapeHtml(state.focus)} vs league average ${focusSelect()}</h2>${chartBox("hc-pos", 280)}</div>`;
+      <div class="card"><h2>${escapeHtml(state.focus)} vs league average</h2>${focusSelect()}${chartBox("hc-pos", 280)}</div>`;
   }
   function afterPos() {
     const { out, positions } = posAggregate();
@@ -481,7 +483,7 @@ export function renderHistory(container, data, slug) {
     destroyCharts();
     const [view, after] = VIEW_FNS[state.view];
     const scopeSel = SCOPED.has(state.view)
-      ? `<label class="muted small">Season <select data-scope><option value="${ALL}" ${state.scope === ALL ? "selected" : ""}>All seasons</option>${seasonKeys.slice().reverse().map((s) => `<option ${s === state.scope ? "selected" : ""}>${s}</option>`).join("")}</select></label>`
+      ? `<span class="filter-group"><label class="filter-label">Season</label><select data-scope><option value="${ALL}" ${state.scope === ALL ? "selected" : ""}>All seasons</option>${seasonKeys.slice().reverse().map((s) => `<option ${s === state.scope ? "selected" : ""}>${s}</option>`).join("")}</select></span>`
       : "";
     container.innerHTML = `<div class="history-tabs">
       ${VIEW_LIST.map(([k, label]) => `<button type="button" class="${k === state.view ? "active" : ""}" data-hview="${k}">${label}</button>`).join("")}
