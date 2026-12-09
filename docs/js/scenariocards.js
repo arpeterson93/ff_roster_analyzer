@@ -6,6 +6,7 @@ import { stats, teamStatus, pctText, statusChipHtml } from "./scenarios.js";
 
 const EPS = 1e-9;
 const SHOWN_ROUTES = 4;
+const SHORT_STATUS = { "Controls own destiny": "In control", "Clinched division": "Clinched div" }; // phone-width cards
 const IMPOSSIBLE = 255;     // a result/points combination that can't happen
 const SURE = 0.99;          // points comparisons this lopsided are taken as given, not listed
 const MAX_VARS = 14;        // open games + close points comparisons the route search will take on
@@ -374,8 +375,8 @@ export function cardsHtml(sc, { order, name, standingOf, yourTeamId, lock }) {
     const status = statusOf.get(id);
     const inS = stats(sc, "in", id, null);
     const head = `<span class="scn-card-name">${name(id)}</span>
-      <span class="muted small">${s ? `${s.wins}-${s.losses}${s.ties ? "-" + s.ties : ""} &middot; ${escapeHtml(fmt(s.points_for, 1))} PF` : ""}</span>
-      <span class="scn-card-right">${status.key === "clinched" || status.key === "out" ? "" : `<strong>${inS ? pctText(inS.p) : "–"}</strong> `}${statusChipHtml(status, lock)}</span>`;
+      <span class="muted small scn-card-record">${s ? `${s.wins}-${s.losses}${s.ties ? "-" + s.ties : ""} &middot; <span class="scn-wide">${escapeHtml(fmt(s.points_for, 1))} PF</span><span class="scn-narrow">${escapeHtml(fmt(s.points_for, 0))}</span>` : ""}</span>
+      <span class="scn-card-right">${status.key === "clinched" || status.key === "out" ? "" : `<strong>${inS ? pctText(inS.p) : "–"}</strong> `}<span class="scn-wide">${statusChipHtml(status, lock)}</span><span class="scn-narrow">${statusChipHtml({ ...status, label: SHORT_STATUS[status.label] || status.label }, lock)}</span></span>`;
     const hasBody = (status.key !== "clinched" && status.key !== "out") || byeOpen(id, status);
     const cls = `scn-card${id === yourTeamId ? " scn-card-yours" : ""}`;
     return hasBody

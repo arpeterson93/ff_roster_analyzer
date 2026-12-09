@@ -241,7 +241,19 @@ details[open] > .scn-card-head::before { content: "\25BE"; }
 .scn-card-flat { cursor: default; }
 .scn-card-flat::before { content: ""; }
 .scn-card-name { font-weight: 700; }
-.scn-card-right { margin-left: auto; }
+.scn-card-right { margin-left: auto; white-space: nowrap; }
+.scn-narrow { display: none; }
+/* Phones: every card header stays on one line; a long team name is the part that gives. */
+@media (max-width: 600px) {
+  .scn-wide { display: none; }
+  .scn-narrow { display: inline; }
+  .scn-card { padding: 0 10px; }
+  .scn-card-head { flex-wrap: nowrap; gap: 6px; }
+  .scn-card-head::before { flex: none; }
+  .scn-card-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .scn-card-record { flex: none; white-space: nowrap; }
+  .scn-card-right { flex: none; }
+}
 .scn-sect { margin: 2px 0 12px; }
 .scn-sect-title { font-size: 12px; margin-bottom: 6px; font-weight: 700; }
 .scn-bye { color: var(--accent); }
