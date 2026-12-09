@@ -63,13 +63,21 @@ def test_none_when_too_many_weeks_or_nothing_left():
     assert build_scenarios(teams, [], {}, {}, {}, playoff_team_count=1, bye_seeds=0, seed_configs=cfg, division_tiebreak_order=["wins"]) is None
 
 
+def _copy_js(tmp_path):
+    """scenarios.js + scenariocards.js next to stubs for their DOM-side imports."""
+    (tmp_path / "package.json").write_text('{"type":"module"}')
+    for name in ("scenarios.js", "scenariocards.js"):
+        (tmp_path / name).write_text(
+            (JS.parent / name).read_text(encoding="utf-8").replace('from "./state.js"', 'from "./state_stub.js"').replace('from "./colors.js"', 'from "./colors_stub.js"'),
+            encoding="utf-8")
+    (tmp_path / "state_stub.js").write_text("export const fmt=(n,d)=>Number(n).toFixed(d), escapeHtml=(s)=>String(s), getYourTeam=()=>null;")
+    (tmp_path / "colors_stub.js").write_text("export const teamLabel=(t)=>t.name;")
+
+
 @pytest.mark.skipif(NODE is None, reason="node not on PATH")
 def test_js_status_and_game_impact(tmp_path):
     (tmp_path / "package.json").write_text('{"type":"module"}')
-    (tmp_path / "scenarios.js").write_text(
-        JS.read_text(encoding="utf-8").replace('from "./state.js"', 'from "./state_stub.js"').replace('from "./colors.js"', 'from "./colors_stub.js"'))
-    (tmp_path / "state_stub.js").write_text("export const fmt=(n,d)=>Number(n).toFixed(d), escapeHtml=(s)=>String(s), getYourTeam=()=>null;")
-    (tmp_path / "colors_stub.js").write_text("export const teamLabel=(t)=>t.name;")
+    _copy_js(tmp_path)
     (tmp_path / "raw.json").write_text(json.dumps(_payload(week_sd=10.0, d_pf=900.0)))
     (tmp_path / "run.mjs").write_text("""
 import fs from "fs";
@@ -82,3 +90,43 @@ console.log(JSON.stringify({ status, branches: m.ownBranches(sc, 3).length, home
     out = json.loads(subprocess.run([NODE, "run.mjs"], cwd=tmp_path, capture_output=True, text=True, check=True).stdout)
     assert out["status"]["1"] == "clinched"
     assert out["branches"] == 2
+
+
+@pytest.mark.skipif(NODE is None, reason="node not on PATH")
+def test_js_routes_cover_exactly_the_clinching_outcomes(tmp_path):
+    """The card routes, before and after folding, match the outcome table: no outcome added or lost."""
+    _copy_js(tmp_path)
+    (tmp_path / "run.mjs").write_text("""
+import { findRoutes, compressRoutes } from "./scenariocards.js";
+// Random monotone-ish tables over 6 games, 4 teams: a team is in when enough of "its" results land.
+let seed = 7;
+const rnd = (n) => (seed = (seed * 48271) % 2147483647) % n;
+let bad = 0, folded = 0;
+for (let trial = 0; trial < 40; trial++) {
+  const G = 6, T = 1, N = 1 << G;
+  const wanted = Array.from({ length: G }, () => rnd(2)), k = 1 + rnd(4), mine = rnd(G);
+  const A = new Uint8Array(N);
+  for (let o = 0; o < N; o++) {
+    let hits = 0;
+    for (let g = 0; g < G; g++) hits += ((o >> g) & 1) === wanted[g] ? 1 : 0;
+    A[o] = hits >= k + 1 || (hits >= k && ((o >> mine) & 1) === wanted[mine]) ? 100 : trial % 2 && rnd(9) === 0 ? 100 : 0;
+  }
+  const sc = { T, G, N, games: Array.from({ length: G }, () => ({ p: 0.5 })), tIdx: new Map([[1, 0]]), A: { in: A } };
+  for (const goal of ["clinch", "elim"]) {
+    const routes = findRoutes(sc, "in", 1, goal, 90);
+    const entries = compressRoutes(routes);
+    folded += entries.filter((e) => e.any).length;
+    for (let o = 0; o < N; o++) {
+      const holds = (l) => ((o >> l.g) & 1) === l.bit;
+      const want = goal === "clinch" ? A[o] >= 90 : A[o] === 0;
+      const raw = routes.some((r) => r.lits.every(holds));
+      const compact = entries.some((e) => e.all.every(holds) && (!e.any || e.any.pool.filter(holds).length >= e.any.k));
+      if (raw !== want || compact !== want) bad++;
+    }
+  }
+}
+console.log(JSON.stringify({ bad, folded }));
+""")
+    out = json.loads(subprocess.run([NODE, "run.mjs"], cwd=tmp_path, capture_output=True, text=True, check=True).stdout)
+    assert out["bad"] == 0
+    assert out["folded"] > 0

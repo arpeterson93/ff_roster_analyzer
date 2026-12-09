@@ -6,6 +6,7 @@
 
 import { fmt, escapeHtml, getYourTeam } from "./state.js";
 import { teamLabel } from "./colors.js";
+import { cardsHtml } from "./scenariocards.js";
 
 // ---------- pure core (no DOM; exercised directly by tests/test_scenarios_js.py) ----------
 
@@ -45,6 +46,7 @@ export function decodeScenarios(raw, schedule) {
   return {
     T, G, N, games, W, A, teamIds: raw.team_ids, tIdx: new Map(raw.team_ids.map((id, i) => [id, i])),
     weeks: raw.weeks, playoffCount: raw.playoff_team_count, byeSeeds: raw.bye_seeds,
+    teams: raw.teams || null, seeding: raw.seeding || null,
   };
 }
 
@@ -166,7 +168,7 @@ export function pctText(p) {
 
 const stateBySlug = new Map();
 
-function statusChipHtml(st, lock) {
+export function statusChipHtml(st, lock) {
   const cls = { clinched: "scn-clinched", control: "scn-control", alive: "scn-alive", longshot: "scn-longshot", out: "scn-out" }[st.key] || "";
   const title = st.pfSafe ? ` title="Locked only if the points-for tiebreak goes their way - at least ${fmt(lock * 100, 0)}% likely"` : "";
   return `<span class="scn-chip ${cls}"${title}>${escapeHtml(st.label)}${st.pfSafe ? " (PF)" : ""}</span>`;
@@ -179,7 +181,7 @@ export function renderScenarios(container, data, slug) {
       <p class="muted">Exact clinch / elimination scenarios appear once two or fewer regular-season weeks remain (every combination of results can then be listed instead of simulated). Until then, use the Table and Paths views.</p></div>`;
     return;
   }
-  const st = stateBySlug.get(slug) || { lock: 0.9 };
+  const st = stateBySlug.get(slug) || { lock: 0.9, layout: "table" };
   stateBySlug.set(slug, st);
   const yourTeamId = getYourTeam(slug);
   const name = (id) => {
@@ -258,20 +260,26 @@ export function renderScenarios(container, data, slug) {
       })
       .join("");
 
+    const teamCards = st.layout === "cards" ? cardsHtml(sc, { order, name, standingOf, yourTeamId, lock: st.lock }) : null;
     const weeksLeft = sc.weeks.length;
     container.innerHTML = `
       <div class="card">
         <h2>Playoff scenarios <span class="muted small">(${weeksLeft} week${weeksLeft === 1 ? "" : "s"} left &middot; top ${sc.playoffCount} make it &middot; top ${sc.byeSeeds} get a bye &middot; all ${sc.N.toLocaleString()} result combinations)</span></h2>
         <p class="small muted">Exact, not simulated: every combination of the remaining results is seeded with the league's real tiebreakers. Percentages weight each combination by the games' win probabilities. A spot decided by points scored counts as locked (shown as "PF") once the chance of winning that tiebreak is at least the threshold below.</p>
-        <div class="select-row"><span class="filter-group"><label class="filter-label" for="scn-lock">PF lock threshold</label><select id="scn-lock">${[0.8, 0.9, 0.95, 0.99].map((v) => `<option value="${v}"${v === st.lock ? " selected" : ""}>${fmt(v * 100, 0)}%</option>`).join("")}</select></span></div>
-        <div class="table-wrap">
+        <div class="select-row"><span class="filter-group"><label class="filter-label" for="scn-layout">Layout</label><select id="scn-layout"><option value="table"${st.layout === "table" ? " selected" : ""}>Table</option><option value="cards"${st.layout === "cards" ? " selected" : ""}>Cards</option></select></span><span class="filter-group"><label class="filter-label" for="scn-lock">PF lock threshold</label><select id="scn-lock">${[0.8, 0.9, 0.95, 0.99].map((v) => `<option value="${v}"${v === st.lock ? " selected" : ""}>${fmt(v * 100, 0)}%</option>`).join("")}</select></span></div>
+        ${teamCards ? teamCards.html : `<div class="table-wrap">
           <table class="standings-table scn-table">
             <thead><tr><th>Seed</th><th>Team</th><th>Record</th><th>PF</th><th>Playoff%</th><th>Bye%</th><th>Div%</th><th>Status</th><th>What it takes</th></tr></thead>
             <tbody>${rows}</tbody>
           </table>
-        </div>
+        </div>`}
       </div>
       ${cards ? `<div class="card"><h2>What's riding on ${weekLabel(firstWeek)}</h2><div class="scn-games">${cards}</div></div>` : ""}`;
+    teamCards?.wire(container);
+    container.querySelector("#scn-layout").addEventListener("change", (e) => {
+      st.layout = e.target.value;
+      draw();
+    });
     container.querySelector("#scn-lock").addEventListener("change", (e) => {
       st.lock = Number(e.target.value);
       draw();

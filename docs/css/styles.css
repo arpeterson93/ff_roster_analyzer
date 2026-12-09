@@ -230,6 +230,28 @@ th { color: var(--ink-500); font-weight: 600; font-size: 11px; text-transform: u
 .scn-alive { color: var(--ink-700); }
 .scn-longshot { color: var(--amber-600, #b7791f); border-color: var(--amber-600, #b7791f); }
 .scn-out { background: var(--red-600); border-color: var(--red-600); color: #fff; }
+/* Scenarios "Cards" layout. */
+.scn-cards { display: flex; flex-direction: column; gap: 8px; max-width: 720px; }
+.scn-card { border: 1px solid var(--border); border-radius: 10px; padding: 0 12px; }
+.scn-card-yours { border-color: var(--accent); }
+.scn-card-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; padding: 9px 0; cursor: pointer; list-style: none; }
+.scn-card-head::-webkit-details-marker { display: none; }
+.scn-card-head::before { content: "\25B8"; color: var(--ink-500); width: 10px; }
+details[open] > .scn-card-head::before { content: "\25BE"; }
+.scn-card-flat { cursor: default; }
+.scn-card-flat::before { content: ""; }
+.scn-card-name { font-weight: 700; }
+.scn-card-right { margin-left: auto; }
+.scn-sect { margin: 2px 0 12px; }
+.scn-sect-title { font-size: 12px; margin-bottom: 6px; font-weight: 700; }
+.scn-bye { color: var(--accent); }
+.scn-route { display: flex; gap: 10px; align-items: center; justify-content: space-between; background: color-mix(in srgb, var(--ink-500) 10%, transparent); border-radius: 8px; padding: 8px 10px; font-size: 13px; line-height: 1.7; }
+.scn-route-p { flex: none; font-size: 12px; color: var(--ink-500); }
+.scn-plus { color: var(--ink-500); margin: 0 3px; }
+.scn-any { font-weight: 600; font-style: italic; }
+.scn-pool { margin: 0; padding-left: 20px; }
+.scn-or { text-align: center; font-size: 10px; color: var(--ink-500); margin: 3px 0; }
+.scn-more summary { cursor: pointer; font-size: 12px; color: var(--accent); margin-top: 6px; }
 .scn-games { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 10px; }
 .scn-game { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; }
 .scn-game-title { margin-bottom: 4px; }

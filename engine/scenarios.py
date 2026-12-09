@@ -207,6 +207,20 @@ def build_scenarios(
         "playoff_team_count": playoff_team_count,
         "bye_seeds": bye_seeds,
         "pf_draws": PF_DRAWS,
+        # What the Cards layout needs to word a tiebreak as "outscore X by N": each team's standing and projected
+        # remaining points (team_ids order) and the seeding rules, mirrored by seedSeason() in scenariocards.js.
+        "teams": [
+            {"wins": float(base_wins[i]), "pf": round(float(base_pf[i]), 2), "pa": round(float(base_pa[i]), 2), "division": division_of[i],
+             "mean": round(float(pf_mean[i] - base_pf[i]), 2), "sd": round(float(pf_sd[i]), 2)}
+            for i in range(n)
+        ],
+        "seeding": {
+            "division_order": div_order,
+            "seeds": [
+                {"division_priority": bool(cfg and cfg.division_priority), "order": [c for c in (cfg.tiebreak_order if cfg else []) if c != "head_to_head"]}
+                for cfg in (seed_configs.get(k) for k in range(1, playoff_team_count + 1))
+            ],
+        },
         # Row o = one combination of results (bit g of o set = game g's home team won); column = team, in
         # team_ids order. Bytes 0-100: 100 certain, 0 impossible, else the chance it comes down in the team's favor on points for.
         "in": _b64(out_in),
