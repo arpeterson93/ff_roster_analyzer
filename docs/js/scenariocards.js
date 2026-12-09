@@ -67,7 +67,30 @@ export function findRoutes(sc, metric, teamId, goal, need = 100) {
     }
     if (minimal) routes.push({ lits, min: lo[c] / 100, max: hi[c] / 100 });
   }
-  return routes;
+  return dropCovered(sc, arr, t, routes);
+}
+
+// Some combinations can't happen (an opponent can't outscore you by 30 in a game you win), so one route can say
+// nothing another doesn't: "Ross outscores them by 29.65+" next to "Loss vs Ross". Keeps only routes whose possible
+// outcomes aren't all inside another's, preferring the one worded with game results over points margins.
+function dropCovered(sc, arr, t, routes) {
+  const possible = [];
+  let anyImpossible = false;
+  for (let o = 0; o < sc.N; o++) {
+    if (arr[o * sc.T + t] === IMPOSSIBLE) anyImpossible = true;
+    else possible.push(o);
+  }
+  if (!anyImpossible) return routes; // minimal routes can't cover one another then
+  const margins = (r) => r.lits.filter((l) => sc.games[l.g].rival !== undefined).length;
+  const ranked = routes
+    .map((r) => ({ r, covers: possible.filter((o) => r.lits.every((l) => ((o >> l.g) & 1) === l.bit)) }))
+    .sort((a, b) => b.covers.length - a.covers.length || margins(a.r) - margins(b.r) || a.r.lits.length - b.r.lits.length);
+  const kept = [];
+  ranked.forEach((x) => {
+    const set = new Set(x.covers);
+    if (!kept.some((k) => x.covers.every((o) => k.set.has(o)))) kept.push({ ...x, set });
+  });
+  return kept.map((k) => k.r);
 }
 
 function choose(items, k) {

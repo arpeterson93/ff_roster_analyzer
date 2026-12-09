@@ -130,3 +130,20 @@ console.log(JSON.stringify({ bad, folded }));
     out = json.loads(subprocess.run([NODE, "run.mjs"], cwd=tmp_path, capture_output=True, text=True, check=True).stdout)
     assert out["bad"] == 0
     assert out["folded"] > 0
+
+
+@pytest.mark.skipif(NODE is None, reason="node not on PATH")
+def test_js_routes_drop_a_margin_that_a_result_already_covers(tmp_path):
+    """Opponent outscoring you by 30 implies a loss, so it must not be listed next to "loss"."""
+    _copy_js(tmp_path)
+    (tmp_path / "run.mjs").write_text("""
+import { findRoutes } from "./scenariocards.js";
+// Bit 0: the team (home) wins. Bit 1: it stays ahead of the opponent on points. Out when it loses.
+// Winning while the opponent passes it on points can't happen (255).
+const sc = { T: 1, G: 2, N: 4, tIdx: new Map([[1, 0]]), games: [{ p: 0.5 }, { rival: 2, gap: -30, p: 0.8 }],
+  A: { in: Uint8Array.from([0, 255, 0, 100]) } };
+console.log(JSON.stringify({ out: findRoutes(sc, "in", 1, "elim").map((r) => r.lits), in: findRoutes(sc, "in", 1, "clinch").map((r) => r.lits) }));
+""")
+    out = json.loads(subprocess.run([NODE, "run.mjs"], cwd=tmp_path, capture_output=True, text=True, check=True).stdout)
+    assert out["out"] == [[{"g": 0, "bit": 0}]]
+    assert out["in"] == [[{"g": 0, "bit": 1}]]
