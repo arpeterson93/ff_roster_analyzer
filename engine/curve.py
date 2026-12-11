@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 import numpy as np
 import polars as pl
 
-from engine.scoring import ScoringRules, espn_points_allowed
+from engine.scoring import ScoringRules, espn_points_allowed, espn_yards_allowed
 from ingest.nfl_data import game_scores as _load_game_scores
 
 OFFENSE_POSITIONS = ["QB", "RB", "WR", "TE", "K"]
@@ -147,7 +147,7 @@ def _dst_season_ppg_sd(
         if game is None or opp_offense is None or row["opponent_team"] not in game:
             continue
         points_allowed = espn_points_allowed(game[row["opponent_team"]], opp_offense, row["game_id"], row["opponent_team"])
-        yards_allowed = (opp_offense.get("passing_yards") or 0) + (opp_offense.get("rushing_yards") or 0)
+        yards_allowed = espn_yards_allowed(opp_offense)
         pts = scoring.dst_points_for_row(row, points_allowed=points_allowed, yards_allowed=yards_allowed)
         by_team.setdefault(row["team"], []).append(pts)
     results = []

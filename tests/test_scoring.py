@@ -138,3 +138,17 @@ def test_espn_points_allowed_prefers_play_by_play_figure():
     register_non_offense_points({("G1", "SF"): 6.0})  # pick-six with a missed extra point
     assert espn_points_allowed(35, {"def_tds": 1}, "G1", "SF") == 29
     assert espn_points_allowed(35, {"def_tds": 1}, "G2", "SF") == 28  # no pbp entry -> estimate
+
+
+def test_espn_yards_allowed_is_net_of_sack_yards():
+    # 2026 wk14 MIN @ NE: NE gross 163 pass + 54 rush = 217, minus 24 sack yards = 193 (ESPN's 100-199 bracket, not 200-299)
+    from engine.scoring import espn_yards_allowed
+    assert espn_yards_allowed({"passing_yards": 163, "rushing_yards": 54, "sack_yards_lost": -24}) == 193
+    assert espn_yards_allowed({"passing_yards": 163, "rushing_yards": 54}) == 217  # missing column -> 0
+
+
+def test_dst_ya_bracket_uses_net_yards():
+    from engine.scoring import espn_yards_allowed
+    rules = ScoringRules.from_espn([{"id": 1, "abbr": "YA199", "points": 3}, {"id": 2, "abbr": "YA299", "points": 2}], is_dst=True)
+    ya = espn_yards_allowed({"passing_yards": 163, "rushing_yards": 54, "sack_yards_lost": -24})
+    assert rules.dst_points_for_row({}, points_allowed=9, yards_allowed=ya) == 3

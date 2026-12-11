@@ -217,6 +217,13 @@ def register_non_offense_points(table: dict[tuple[str, str], float]) -> None:
     _PBP_NON_OFFENSE.update(table)
 
 
+def espn_yards_allowed(opp_row: dict) -> float:
+    """Total yards a D/ST allowed the way ESPN counts them: the opposing offense's NET yards.
+    nflverse team_stats `passing_yards` is gross, so sack yards (stored negative in
+    `sack_yards_lost`) are added back out - otherwise sack-heavy games land in the wrong YA bracket."""
+    return (_get(opp_row, "passing_yards") + _get(opp_row, "sack_yards_lost") + _get(opp_row, "rushing_yards"))
+
+
 def espn_points_allowed(game_score: float, scoring_team_row: dict | None, game_id: str | None = None, scoring_team: str | None = None) -> float:
     """Points allowed by a D/ST the way ESPN counts them: the opponent's final score minus
     what that opponent scored without its offense - defensive TDs (pick-sixes, fumble returns),

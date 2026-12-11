@@ -54,7 +54,7 @@ from engine.play_log import (
     scoring_plays_for_player, scoring_time_index, zero_point_plays_for_player,
 )
 from engine.points_against import dst_points_against_detail, points_against_detail, with_kick_attempts, with_remaining_schedule
-from engine.scoring import ScoringRules, espn_points_allowed, register_non_offense_points
+from engine.scoring import ScoringRules, espn_points_allowed, espn_yards_allowed, register_non_offense_points
 from engine import odds_history, standings_stage
 from engine.faab_league import build_faab_league, processed_weeks_of, snapshot_entries, update_estimate_log
 from engine.history import load_and_build as load_history
@@ -1229,7 +1229,7 @@ def run_league(
             if game is None or opp_row is None or row["opponent_team"] not in game:
                 continue
             points_allowed = espn_points_allowed(game[row["opponent_team"]], opp_row, row["game_id"], row["opponent_team"])
-            yards_allowed = (opp_row.get("passing_yards") or 0) + (opp_row.get("rushing_yards") or 0)
+            yards_allowed = espn_yards_allowed(opp_row)
             entry = dict(row)
             entry["points_allowed"] = points_allowed
             entry["blocked_kicks"] = (row.get("def_punt_blocks") or 0) + (row.get("def_pat_blocks") or 0) + (row.get("def_fg_blocks") or 0)
