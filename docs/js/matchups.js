@@ -777,7 +777,7 @@ export function renderMatchups(container, data) {
           ? "Points each team's position group scored each week"
           : "Points each defense allowed each week at the position") +
         (cstyleSelect.value === "dist"
-          ? ". One row per team: each dot is a game, the box is the middle half of games, the thick tick the median, the diamond the mean, the thin line min to max. Hover a dot for the week and opponent. Tap teams to add or remove them; the dotted line is the league average per team-week."
+          ? ". One row per team: each dot is a game, the box is the middle half of games, the thick tick the median, the diamond the mean, the thin line min to max. Rows are ordered by median, most points first. Hover a dot for the week and opponent. Tap teams to add or remove them; the dotted line is the league average per team-week."
           : ". Tap teams to add or remove them; the dotted line is the league average per team-week.") +
         (pos === "DST" ? (mode === "offense" ? " For DST the team shown is the defense." : " For DST the team shown is the offense.") : "");
       const cs = getComputedStyle(document.documentElement);
@@ -799,6 +799,12 @@ export function renderMatchups(container, data) {
           const games = sr.weeks.map((w, i) => ({ week: w, opp: sr.opponents[i], points: sr.points[i] })).filter((g) => g.points !== null && g.points !== undefined);
           return { team: t, color: colorMap.get(t), games };
         });
+        // Most points first (by median): the softest defenses / hottest offenses sit at the top.
+        const med = (r) => {
+          const v = r.games.map((g) => g.points).sort((a, b) => a - b);
+          return v.length ? (v.length % 2 ? v[(v.length - 1) / 2] : (v[v.length / 2 - 1] + v[v.length / 2]) / 2) : -1;
+        };
+        rows.sort((a, b) => med(b) - med(a));
         distHtml = rows.length
           ? distributionSvg(rows, chartSeriesFor("", pos, data, mode).leagueAvg, teamCode)
           : `<p class="muted small">Pick one or more teams above.</p>`;
