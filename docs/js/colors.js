@@ -375,6 +375,21 @@ export function chartTeamColor(abbr, bg = "#ffffff") {
   return color;
 }
 
+// The team's secondary color when it also reads on `bg` (and isn't a silver) - else null. Used to
+// pull two look-alike teams apart on a multi-team chart.
+export function chartTeamAltColor(abbr, bg = "#ffffff") {
+  const secondary = (TEAM_COLORS[abbr] || [])[1];
+  const base = /^#[0-9a-f]{6}$/i.test(String(bg).trim()) ? String(bg).trim() : "#ffffff";
+  return secondary && _contrast(secondary, base) >= 3 && !_isSilver(secondary) ? secondary : null;
+}
+
+// Rough distance between two #rrggbb colors (0 = identical, ~441 = black vs white).
+export function colorDistance(a, b) {
+  const c = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+  const [x, y] = [c(a), c(b)];
+  return Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]);
+}
+
 // Every opponent pill gets the width of the WIDEST one it could ever show - the
 // longest "@TEAM (rank)" over all 32 teams and ranks 1-32, measured with the
 // real pill styling in the user's real font - so a column of pills lines up

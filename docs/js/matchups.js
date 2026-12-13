@@ -1,5 +1,5 @@
 import { fmt, escapeHtml } from "./state.js";
-import { colorForRatio, ratioForRank, chartTeamColor, teamCode } from "./colors.js";
+import { colorForRatio, ratioForRank, chartTeamColor, chartTeamAltColor, colorDistance, teamCode } from "./colors.js";
 import { openPointsAgainstModal } from "./pointsagainstmodal.js";
 
 // Sort indicator + clickable <th>, same convention rankings.js's own
@@ -690,11 +690,24 @@ export function renderMatchups(container, data) {
           );
         }
         const weeks = [...weekSet].sort((a, b) => a - b);
-        const datasets = all.map(({ t, s: x }) => {
-          const col = chartTeamColor(t, cs.getPropertyValue("--card"));
+        // Look-alike colors: a team whose color is too close to one already drawn switches to its
+        // secondary color (when that is clearly different); every line also gets its own point shape and
+        // dash pattern, so two similar teams stay distinguishable even if the colors can't be pulled apart.
+        const STYLES = ["circle", "rect", "triangle", "rectRot", "star", "crossRot"];
+        const DASHES = [[], [8, 4], [2, 3], [10, 3, 2, 3]];
+        const bgCard = cs.getPropertyValue("--card");
+        const used = [];
+        const datasets = all.map(({ t, s: x }, idx) => {
+          let col = chartTeamColor(t, bgCard);
+          if (used.some((u) => colorDistance(u, col) < 70)) {
+            const alt = chartTeamAltColor(t, bgCard);
+            if (alt && used.every((u) => colorDistance(u, alt) >= 70)) col = alt;
+          }
+          used.push(col);
           const byWeek = new Map(x.weeks.map((w, i) => [w, i]));
           return {
             label: teamCode(t), borderColor: col, backgroundColor: col, tension: 0.2, spanGaps: true,
+            pointStyle: STYLES[idx % STYLES.length], pointRadius: 4, pointHoverRadius: 6, borderDash: DASHES[Math.floor(idx / STYLES.length) % DASHES.length].length ? DASHES[Math.floor(idx / STYLES.length) % DASHES.length] : [],
             data: weeks.map((w) => (byWeek.has(w) ? x.points[byWeek.get(w)] : null)),
             opps: weeks.map((w) => (byWeek.has(w) ? x.opponents[byWeek.get(w)] : null)),
           };
@@ -713,7 +726,7 @@ export function renderMatchups(container, data) {
             color: ink,
             interaction: { mode: "index", intersect: false },
             plugins: {
-              legend: { labels: { color: ink } },
+              legend: { labels: { color: ink, usePointStyle: true } },
               tooltip: {
                 callbacks: {
                   label: (c) => {
