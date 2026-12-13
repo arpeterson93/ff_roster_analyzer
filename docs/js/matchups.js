@@ -370,6 +370,55 @@ function compareTableHtml(chosen, pos, data, mode) {
   return `<div class="table-wrap"><table><thead><tr><th>Team</th><th>Wk ${escapeHtml(cw)} matchup</th>${th("Rank", "1 = most points " + (offense ? "scored" : "allowed") + " among all teams")}${th("Avg", "Mean points per game")}${th("Med", "Median points per game")}${th("L3", "Average of the last 3 games")}${th("High", "Best single game")}${th("Low", "Worst single game")}${th("Factor", "Opponent-adjustment factor: league average / Opp Avg (defense side only)")}${th("Adj", "Avg x Factor")}${th("+/-", "Avg minus what the opponents normally score elsewhere (defense side only)")}</tr></thead><tbody>${rows}</tbody></table></div>`;
 }
 
+// Distribution view for PA Compare: one row per team on a shared points axis - a dot per game, the
+// interquartile box, the median tick, the mean diamond, min-max whiskers - plus the league average as a
+// dotted vertical line. Hand-built SVG (scales to the card's width via viewBox), built for ~5 teams.
+function distributionSvg(rows, leagueAvg, nameOf) {
+  const quant = (sorted, q) => {
+    const pos = (sorted.length - 1) * q;
+    const lo = Math.floor(pos);
+    return sorted[lo] + (sorted[Math.min(lo + 1, sorted.length - 1)] - sorted[lo]) * (pos - lo);
+  };
+  const W = 680, left = 52, right = 16, top = 22, rowH = 54, axisH = 34;
+  const H = top + rowH * rows.length + axisH;
+  const vals = rows.flatMap((r) => r.games.map((g) => g.points)).concat(leagueAvg !== null ? [leagueAvg] : []);
+  const max = Math.max(...vals);
+  const step = max > 120 ? 20 : max > 60 ? 10 : max > 30 ? 5 : 2;
+  const hi = Math.ceil((max + 1) / step) * step;
+  const x = (v) => left + (v / hi) * (W - left - right);
+  const ticks = [];
+  for (let v = 0; v <= hi + 1e-9; v += step) ticks.push(v);
+  let out = `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Distribution of points per game" style="display:block;max-width:${W * 1.4}px;font-size:11px">`;
+  ticks.forEach((v) => {
+    out += `<line x1="${x(v)}" x2="${x(v)}" y1="${top - 8}" y2="${H - axisH + 4}" style="stroke:var(--border)" stroke-width="1"/>`;
+    out += `<text x="${x(v)}" y="${H - axisH + 18}" text-anchor="middle" style="fill:var(--ink-700)">${v}</text>`;
+  });
+  out += `<text x="${(left + W - right) / 2}" y="${H - 4}" text-anchor="middle" style="fill:var(--ink-700)">Fantasy points per game</text>`;
+  rows.forEach((r, i) => {
+    const cy = top + rowH * i + rowH / 2;
+    const sorted = r.games.map((g) => g.points).sort((a, b) => a - b);
+    out += `<text x="${left - 8}" y="${cy + 4}" text-anchor="end" font-weight="700" style="fill:${r.color}">${escapeHtml(nameOf(r.team))}</text>`;
+    if (!sorted.length) return;
+    const q1 = quant(sorted, 0.25), med = quant(sorted, 0.5), q3 = quant(sorted, 0.75);
+    const mean = sorted.reduce((a, b) => a + b, 0) / sorted.length;
+    out += `<line x1="${x(sorted[0])}" x2="${x(sorted[sorted.length - 1])}" y1="${cy}" y2="${cy}" stroke="${r.color}" stroke-width="1.5" opacity="0.7"/>`;
+    out += `<rect x="${x(q1)}" y="${cy - 14}" width="${Math.max(x(q3) - x(q1), 1)}" height="28" fill="${r.color}" fill-opacity="0.16" stroke="${r.color}" stroke-width="1.5" rx="2"/>`;
+    out += `<line x1="${x(med)}" x2="${x(med)}" y1="${cy - 14}" y2="${cy + 14}" stroke="${r.color}" stroke-width="3"/>`;
+    // Dots: spread vertically by a fixed pattern so games with near-equal points don't hide each other.
+    const order = r.games.map((g, k) => ({ g, k })).sort((a, b) => a.g.points - b.g.points);
+    order.forEach(({ g }, n) => {
+      const dy = ((n % 3) - 1) * 7;
+      out += `<circle cx="${x(g.points)}" cy="${cy + dy}" r="3.2" fill="${r.color}" stroke="var(--card)" stroke-width="1"><title>Wk ${g.week}${g.opp ? " vs " + escapeHtml(nameOf(g.opp)) : ""}: ${fmt(g.points, 1)}</title></circle>`;
+    });
+    out += `<path d="M${x(mean)} ${cy - 20} l5 6 l-5 6 l-5 -6 z" fill="var(--card)" stroke="${r.color}" stroke-width="1.8"><title>Mean ${fmt(mean, 1)} &middot; Median ${fmt(med, 1)} &middot; middle half ${fmt(q1, 1)}-${fmt(q3, 1)}</title></path>`;
+  });
+  if (leagueAvg !== null) {
+    out += `<line x1="${x(leagueAvg)}" x2="${x(leagueAvg)}" y1="${top - 8}" y2="${H - axisH + 4}" style="stroke:var(--ink-900)" stroke-width="1.2" stroke-dasharray="2 4"/>`;
+    out += `<text x="${x(leagueAvg)}" y="${top - 11}" text-anchor="middle" style="fill:var(--ink-900)">League avg ${fmt(leagueAvg, 1)}</text>`;
+  }
+  return out + "</svg>";
+}
+
 // Per-week chart data for one defense at one position: points it allowed
 // (from points_against.json, the same weekly rows the points-against modal
 // shows) vs. the average of the offense it faced that week in that offense's
@@ -618,6 +667,10 @@ export function renderMatchups(container, data) {
         </span>
         <span class="filter-wrap" id="matchups-team-wrap" hidden>
           <span class="filter-group" id="matchups-team-group"><label class="filter-label">Team</label><select id="matchups-team-select"></select></span>
+          <span class="filter-group" id="matchups-cstyle-group"><label class="filter-label">Chart</label><select id="matchups-cstyle" title="Weekly line or distribution of points allowed">
+            <option value="weekly">By week</option>
+            <option value="dist">Distribution</option>
+          </select></span>
           <span class="filter-group"><label class="filter-label">Side</label><select id="matchups-chart-mode" title="Which side of the matchup to chart">
             <option value="defense">Defense: points allowed</option>
             <option value="offense">Offense: points scored</option>
@@ -683,6 +736,8 @@ export function renderMatchups(container, data) {
   const metricSelect = container.querySelector("#matchups-metric-select");
   let chartInstance = null;
   const teamGroup = container.querySelector("#matchups-team-group");
+  const cstyleSelect = container.querySelector("#matchups-cstyle");
+  const cstyleGroup = container.querySelector("#matchups-cstyle-group");
   const compareTeams = new Set(); // teams toggled onto the PA Compare chart
   let pendingChartTeam = null; // set by a table row's chart icon, consumed by the next chart draw
 
@@ -706,6 +761,7 @@ export function renderMatchups(container, data) {
     posWrap.hidden = view === "position" || view === "schedule";
     teamWrap.hidden = view !== "chart" && view !== "compare";
     teamGroup.hidden = view === "compare";
+    cstyleGroup.hidden = view !== "compare";
     schedWrap.hidden = view !== "schedule";
     basisWrap.hidden = view !== "position";
     typeWrap.hidden = view !== "position";
@@ -720,7 +776,9 @@ export function renderMatchups(container, data) {
         (mode === "offense"
           ? "Points each team's position group scored each week"
           : "Points each defense allowed each week at the position") +
-        ". Tap teams to add or remove them; the dotted line is the league average per team-week." +
+        (cstyleSelect.value === "dist"
+          ? ". One row per team: each dot is a game, the box is the middle half of games, the thick tick the median, the diamond the mean, the thin line min to max. Hover a dot for the week and opponent. Tap teams to add or remove them; the dotted line is the league average per team-week."
+          : ". Tap teams to add or remove them; the dotted line is the league average per team-week.") +
         (pos === "DST" ? (mode === "offense" ? " For DST the team shown is the defense." : " For DST the team shown is the offense.") : "");
       const cs = getComputedStyle(document.documentElement);
       const ink = cs.getPropertyValue("--ink-700").trim() || "#555";
@@ -734,7 +792,18 @@ export function renderMatchups(container, data) {
           return `<button class="player-chip ${on ? "selected" : ""}" data-compare-team="${escapeHtml(t)}"${on ? ` style="background:${col};border-color:${col};color:#fff"` : ""}>${escapeHtml(teamCode(t))}</button>`;
         })
         .join("");
-      wrap.innerHTML = `<div class="player-picker">${chips}</div><div class="matchups-chart" style="position:relative;height:320px"><canvas id="matchups-chart-canvas"></canvas></div>${compareTableHtml(chosen, pos, data, mode)}`;
+      let distHtml = "";
+      if (cstyleSelect.value === "dist") {
+        const rows = chosen.map((t) => {
+          const sr = chartSeriesFor(t, pos, data, mode);
+          const games = sr.weeks.map((w, i) => ({ week: w, opp: sr.opponents[i], points: sr.points[i] })).filter((g) => g.points !== null && g.points !== undefined);
+          return { team: t, color: colorMap.get(t), games };
+        });
+        distHtml = rows.length
+          ? distributionSvg(rows, chartSeriesFor("", pos, data, mode).leagueAvg, teamCode)
+          : `<p class="muted small">Pick one or more teams above.</p>`;
+      }
+      wrap.innerHTML = `<div class="player-picker">${chips}</div>${cstyleSelect.value === "dist" ? distHtml : `<div class="matchups-chart" style="position:relative;height:320px"><canvas id="matchups-chart-canvas"></canvas></div>`}${compareTableHtml(chosen, pos, data, mode)}`;
       wrap.querySelectorAll("[data-compare-team]").forEach((b) =>
         b.addEventListener("click", () => {
           const t = b.dataset.compareTeam;
@@ -951,6 +1020,7 @@ export function renderMatchups(container, data) {
   sourceSelect.addEventListener("change", draw);
   teamSelect.addEventListener("change", draw);
   chartModeSelect.addEventListener("change", draw);
+  cstyleSelect.addEventListener("change", draw);
   windowSelect.addEventListener("change", draw);
   schedPosSelect.addEventListener("change", draw);
   metricSelect.addEventListener("change", draw);
