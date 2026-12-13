@@ -780,7 +780,7 @@ export function renderMatchups(container, data) {
         }
         chartInstance = new window.Chart(canvas.getContext("2d"), {
           type: "line",
-          data: { labels: weeks.map((w) => `Wk ${w}`), datasets },
+          data: { labels: weeks.map((w) => String(w)), datasets },
           options: {
             maintainAspectRatio: false,
             color: ink,
@@ -789,6 +789,7 @@ export function renderMatchups(container, data) {
               legend: { labels: { color: ink, usePointStyle: true } },
               tooltip: {
                 callbacks: {
+                  title: (items) => (items.length ? `Wk ${items[0].label}` : ""),
                   label: (c) => {
                     const o = c.dataset.opps?.[c.dataIndex];
                     return `${c.dataset.label}: ${fmt(c.parsed.y, 1)}${o ? ` (vs ${teamCode(o)})` : ""}`;
@@ -797,7 +798,7 @@ export function renderMatchups(container, data) {
               },
             },
             scales: {
-              x: { ticks: { color: ink, autoSkip: false }, grid: { color: grid } },
+              x: { ticks: { color: ink, autoSkip: false }, grid: { color: grid }, title: { display: true, text: "Week", color: ink } },
               y: { ticks: { color: ink }, grid: { color: grid }, title: { display: true, text: "Fantasy points", color: ink } },
             },
           },
@@ -836,7 +837,7 @@ export function renderMatchups(container, data) {
         chartInstance = new window.Chart(canvas.getContext("2d"), {
           type: "line",
           data: {
-            labels: series.weeks.map((w, i) => `Wk ${w} ${teamCode(series.opponents[i])}`),
+            labels: series.weeks.map((w, i) => `${w} ${teamCode(series.opponents[i])}`),
             datasets: [
               { label: `${teamSelect.value} ${pos} points ${mode === "offense" ? "scored" : "allowed"}`, data: series.points, borderColor: teamColor, backgroundColor: teamColor, tension: 0.2, borderWidth: 1.5, pointRadius: 3 },
               {
