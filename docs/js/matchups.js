@@ -336,7 +336,10 @@ function compareTableHtml(chosen, pos, data, mode) {
       : c.slice().sort((a, b) => (a.week_pos_rank ?? 9999) - (b.week_pos_rank ?? 9999))[0];
   };
   const offense = mode === "offense";
+  // Same order as the distribution chart: median points, highest first.
   const rows = chosen
+    .slice()
+    .sort((a, b) => (stats.get(b)?.med ?? -1) - (stats.get(a)?.med ?? -1))
     .map((t) => {
       const st = stats.get(t);
       // This week's opponent: a defense's entry names the offense it faces; for the offense side find the
