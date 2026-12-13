@@ -382,10 +382,20 @@ function distributionSvg(rows, leagueAvg, nameOf) {
   const W = 680, left = 52, right = 16, top = 22, rowH = 54, axisH = 34;
   const H = top + rowH * rows.length + axisH;
   const vals = rows.flatMap((r) => r.games.map((g) => g.points)).concat(leagueAvg !== null ? [leagueAvg] : []);
-  const max = Math.max(...vals);
+  // A severe outlier (past the pooled Tukey fence, Q3 + 1.5 x IQR) must not stretch the whole axis: the
+  // scale stops at the largest ordinary value and outliers sit in a marked "break" zone at the right edge,
+  // labeled with their true value.
+  const pooled = vals.slice().sort((a, b) => a - b);
+  const fence = pooled.length >= 8 ? quant(pooled, 0.75) + 1.5 * (quant(pooled, 0.75) - quant(pooled, 0.25)) : Infinity;
+  const ordinary = pooled.filter((v) => v <= fence);
+  const max = ordinary[ordinary.length - 1];
+  const hasBreak = pooled[pooled.length - 1] > max;
   const step = max > 120 ? 20 : max > 60 ? 10 : max > 30 ? 5 : 2;
   const hi = Math.ceil((max + 1) / step) * step;
-  const x = (v) => left + (v / hi) * (W - left - right);
+  const breakW = hasBreak ? 34 : 0;
+  const plotR = W - right - breakW;
+  const xOut = W - right - 10;
+  const x = (v) => (v > hi ? xOut : left + (v / hi) * (plotR - left));
   const ticks = [];
   for (let v = 0; v <= hi + 1e-9; v += step) ticks.push(v);
   let out = `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Distribution of points per game" style="display:block;max-width:${W * 1.4}px;font-size:11px">`;
@@ -393,7 +403,12 @@ function distributionSvg(rows, leagueAvg, nameOf) {
     out += `<line x1="${x(v)}" x2="${x(v)}" y1="${top - 8}" y2="${H - axisH + 4}" style="stroke:var(--border)" stroke-width="1"/>`;
     out += `<text x="${x(v)}" y="${H - axisH + 18}" text-anchor="middle" style="fill:var(--ink-700)">${v}</text>`;
   });
-  out += `<text x="${(left + W - right) / 2}" y="${H - 4}" text-anchor="middle" style="fill:var(--ink-700)">Fantasy points per game</text>`;
+  if (hasBreak) {
+    const bx = plotR + 8;
+    out += `<rect x="${bx}" y="${top - 8}" width="${W - right - bx}" height="${H - axisH + 12 - top}" style="fill:var(--border)" fill-opacity="0.35" rx="3"/>`;
+    out += `<text x="${(bx + W - right) / 2}" y="${H - axisH + 18}" text-anchor="middle" style="fill:var(--ink-700)">&#8284;</text>`;
+  }
+  out += `<text x="${(left + plotR) / 2}" y="${H - 4}" text-anchor="middle" style="fill:var(--ink-700)">Fantasy points per game</text>`;
   rows.forEach((r, i) => {
     const cy = top + rowH * i + rowH / 2;
     const sorted = r.games.map((g) => g.points).sort((a, b) => a - b);
@@ -409,6 +424,7 @@ function distributionSvg(rows, leagueAvg, nameOf) {
     order.forEach(({ g }, n) => {
       const dy = ((n % 3) - 1) * 7;
       out += `<circle cx="${x(g.points)}" cy="${cy + dy}" r="3.2" fill="${r.color}" stroke="var(--card)" stroke-width="1"><title>Wk ${g.week}${g.opp ? " vs " + escapeHtml(nameOf(g.opp)) : ""}: ${fmt(g.points, 1)}</title></circle>`;
+      if (g.points > hi) out += `<text x="${x(g.points)}" y="${cy + dy - 8}" text-anchor="middle" font-size="10" style="fill:var(--ink-700)">${fmt(g.points, 1)}</text>`;
     });
     out += `<path d="M${x(mean)} ${cy - 7} l6 7 l-6 7 l-6 -7 z" fill="var(--card)" stroke="${r.color}" stroke-width="1.8"><title>Mean ${fmt(mean, 1)} &middot; Median ${fmt(med, 1)} &middot; middle half ${fmt(q1, 1)}-${fmt(q3, 1)}</title></path>`;
   });
