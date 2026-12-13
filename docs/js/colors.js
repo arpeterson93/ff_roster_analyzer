@@ -375,19 +375,72 @@ export function chartTeamColor(abbr, bg = "#ffffff") {
   return color;
 }
 
-// The team's secondary color when it also reads on `bg` (and isn't a silver) - else null. Used to
-// pull two look-alike teams apart on a multi-team chart.
+// The team's secondary color, nudged toward white (dark theme) / black (light theme) until it reads on
+// `bg` like chartTeamColor does - or null when it has none or it's a silver (mistaken for a gray line).
+// Used to pull two look-alike teams apart on a multi-team chart.
 export function chartTeamAltColor(abbr, bg = "#ffffff") {
   const secondary = (TEAM_COLORS[abbr] || [])[1];
+  if (!secondary || _isSilver(secondary)) return null;
   const base = /^#[0-9a-f]{6}$/i.test(String(bg).trim()) ? String(bg).trim() : "#ffffff";
-  return secondary && _contrast(secondary, base) >= 3 && !_isSilver(secondary) ? secondary : null;
+  const toward = _luma(base) < 0.5 ? "#ffffff" : "#000000";
+  let color = secondary;
+  for (let t = 0.1; t <= 0.6 && _contrast(color, base) < 3; t += 0.1) color = _mix(secondary, toward, t);
+  return _contrast(color, base) >= 3 ? color : null;
 }
 
-// Rough distance between two #rrggbb colors (0 = identical, ~441 = black vs white).
+// Perceptual-ish distance between two #rrggbb colors ("redmean" weighted RGB; 0 = identical, ~765 max).
 export function colorDistance(a, b) {
   const c = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
   const [x, y] = [c(a), c(b)];
-  return Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]);
+  const rm = (x[0] + y[0]) / 2;
+  const dr = x[0] - y[0], dg = x[1] - y[1], db = x[2] - y[2];
+  return Math.sqrt((2 + rm / 256) * dr * dr + 4 * dg * dg + (2 + (255 - rm) / 256) * db * db);
+}
+
+// Colors for several teams on one chart. Each team offers its primary (as chartTeamColor) and, when it
+// reads on `bg`, its secondary; every primary/secondary combination is tried and the one whose closest
+// pair of lines is farthest apart wins (BUF + NYG, both blue, end up as one blue + one red). Once every
+// pair is comfortably apart (>= GOOD), fewer secondaries wins, then earlier teams keeping their primary.
+// Returns Map(team -> color).
+const GOOD = 150;
+export function assignTeamColors(teams, bg = "#ffffff") {
+  const opts = teams.map((t) => {
+    const p = chartTeamColor(t, bg);
+    const alt = chartTeamAltColor(t, bg);
+    return alt && colorDistance(p, alt) > 60 ? [p, alt] : [p];
+  });
+  const n = teams.length;
+  const minDist = (cols) => {
+    let m = Infinity;
+    for (let i = 0; i < cols.length; i++) for (let j = i + 1; j < cols.length; j++) m = Math.min(m, colorDistance(cols[i], cols[j]));
+    return m;
+  };
+  let pick = opts.map(() => 0);
+  if (n > 1) {
+    const flexible = opts.map((o, i) => (o.length > 1 ? i : -1)).filter((i) => i >= 0);
+    if (flexible.length <= 14) {
+      let best = null;
+      for (let mask = 0; mask < 1 << flexible.length; mask++) {
+        const cand = opts.map(() => 0);
+        flexible.forEach((ti, bit) => { if (mask & (1 << bit)) cand[ti] = 1; });
+        const md = minDist(cand.map((k, i) => opts[i][k]));
+        const secondaries = cand.reduce((a, b) => a + b, 0);
+        // Lexicographic: capped closeness, then fewest secondaries, then raw closeness; earlier teams keep primary on ties.
+        const score = [Math.min(md, GOOD), -secondaries, md];
+        if (!best || score[0] > best.score[0] + 1e-9 || (Math.abs(score[0] - best.score[0]) < 1e-9 && (score[1] > best.score[1] || (score[1] === best.score[1] && score[2] > best.score[2] + 1e-9)))) best = { score, cand };
+      }
+      pick = best.cand;
+    } else {
+      const used = [];
+      pick = opts.map((o) => {
+        let bi = 0, bd = -1;
+        o.forEach((c, k) => { const d = used.length ? Math.min(...used.map((u) => colorDistance(u, c))) : 1e9; if (d > bd + 1e-9 && (k === 0 || bd < GOOD)) { bd = d; bi = k; } });
+        used.push(o[bi]);
+        return bi;
+      });
+    }
+  }
+  return new Map(teams.map((t, i) => [t, opts[i][pick[i]]]));
 }
 
 // Every opponent pill gets the width of the WIDEST one it could ever show - the

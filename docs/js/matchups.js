@@ -1,5 +1,5 @@
 import { fmt, escapeHtml } from "./state.js";
-import { colorForRatio, ratioForRank, chartTeamColor, chartTeamAltColor, colorDistance, teamCode } from "./colors.js";
+import { colorForRatio, ratioForRank, chartTeamColor, assignTeamColors, teamCode } from "./colors.js";
 import { openPointsAgainstModal } from "./pointsagainstmodal.js";
 
 // Sort indicator + clickable <th>, same convention rankings.js's own
@@ -728,10 +728,11 @@ export function renderMatchups(container, data) {
       const ink = cs.getPropertyValue("--ink-700").trim() || "#555";
       const grid = cs.getPropertyValue("--border").trim() || "#ddd";
       const leagueColor = cs.getPropertyValue("--ink-900").trim() || "#1b1b18";
+      const colorMap = assignTeamColors(chosen, cs.getPropertyValue("--card"));
       const chips = teams
         .map((t) => {
           const on = compareTeams.has(t);
-          const col = chartTeamColor(t, cs.getPropertyValue("--card"));
+          const col = colorMap.get(t);
           return `<button class="player-chip ${on ? "selected" : ""}" data-compare-team="${escapeHtml(t)}"${on ? ` style="background:${col};border-color:${col};color:#fff"` : ""}>${escapeHtml(teamCode(t))}</button>`;
         })
         .join("");
@@ -759,20 +760,12 @@ export function renderMatchups(container, data) {
           );
         }
         const weeks = [...weekSet].sort((a, b) => a - b);
-        // Look-alike colors: a team whose color is too close to one already drawn switches to its
-        // secondary color (when that is clearly different); every line also gets its own point shape and
-        // dash pattern, so two similar teams stay distinguishable even if the colors can't be pulled apart.
+        // Colors are chosen jointly (primary vs secondary per team, best-separated combination - see
+        // assignTeamColors); every line also gets its own point shape and, past six teams, a dash pattern.
         const STYLES = ["circle", "rect", "triangle", "rectRot", "star", "crossRot"];
         const DASHES = [[], [8, 4], [2, 3], [10, 3, 2, 3]];
-        const bgCard = cs.getPropertyValue("--card");
-        const used = [];
         const datasets = all.map(({ t, s: x }, idx) => {
-          let col = chartTeamColor(t, bgCard);
-          if (used.some((u) => colorDistance(u, col) < 70)) {
-            const alt = chartTeamAltColor(t, bgCard);
-            if (alt && used.every((u) => colorDistance(u, alt) >= 70)) col = alt;
-          }
-          used.push(col);
+          const col = colorMap.get(t);
           const byWeek = new Map(x.weeks.map((w, i) => [w, i]));
           return {
             label: teamCode(t), borderColor: col, backgroundColor: col, tension: 0.2, spanGaps: true,
