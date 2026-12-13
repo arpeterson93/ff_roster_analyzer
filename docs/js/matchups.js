@@ -355,9 +355,7 @@ function compareTableHtml(chosen, pos, data, mode) {
       if (opp) {
         const shooter = offense ? t : opp; // the offense whose top player we show
         const pl = pos === "DST" ? null : topPlayer(shooter);
-        const who = pl
-          ? `${escapeHtml(pl.name)} <span class="muted small">${pos === ALL_POS ? escapeHtml(pl.position) : `${escapeHtml(pl.position)}${pl.week_pos_rank ?? ""}`}${pl.this_week != null ? ` &middot; ${fmt(pl.this_week, 1)} proj` : ""}</span>`
-          : `<span class="muted">-</span>`;
+        const who = pl ? escapeHtml(pl.name) : `<span class="muted">-</span>`;
         matchup = `${away ? "@" : "vs"} ${escapeHtml(teamCode(opp))}: ${who}`;
       }
       const f = offense ? null : factors[t];
@@ -369,7 +367,7 @@ function compareTableHtml(chosen, pos, data, mode) {
     })
     .join("");
   const th = (l, tip) => `<th class="cell-center" title="${tip}">${l}</th>`;
-  return `<div class="table-wrap"><table><thead><tr><th>Team</th><th>Wk ${escapeHtml(cw)} matchup (opponent's top ${pos === ALL_POS ? "player" : escapeHtml(pos)})</th>${th("Rank", "1 = most points " + (offense ? "scored" : "allowed") + " among all teams")}${th("Avg", "Mean points per game")}${th("Med", "Median points per game")}${th("L3", "Average of the last 3 games")}${th("High", "Best single game")}${th("Low", "Worst single game")}${th("Factor", "Opponent-adjustment factor: league average / Opp Avg (defense side only)")}${th("Adj", "Avg x Factor")}${th("+/-", "Avg minus what the opponents normally score elsewhere (defense side only)")}</tr></thead><tbody>${rows}</tbody></table></div>`;
+  return `<div class="table-wrap"><table><thead><tr><th>Team</th><th>Wk ${escapeHtml(cw)} matchup</th>${th("Rank", "1 = most points " + (offense ? "scored" : "allowed") + " among all teams")}${th("Avg", "Mean points per game")}${th("Med", "Median points per game")}${th("L3", "Average of the last 3 games")}${th("High", "Best single game")}${th("Low", "Worst single game")}${th("Factor", "Opponent-adjustment factor: league average / Opp Avg (defense side only)")}${th("Adj", "Avg x Factor")}${th("+/-", "Avg minus what the opponents normally score elsewhere (defense side only)")}</tr></thead><tbody>${rows}</tbody></table></div>`;
 }
 
 // Per-week chart data for one defense at one position: points it allowed
