@@ -410,7 +410,7 @@ function distributionSvg(rows, leagueAvg, nameOf) {
       const dy = ((n % 3) - 1) * 7;
       out += `<circle cx="${x(g.points)}" cy="${cy + dy}" r="3.2" fill="${r.color}" stroke="var(--card)" stroke-width="1"><title>Wk ${g.week}${g.opp ? " vs " + escapeHtml(nameOf(g.opp)) : ""}: ${fmt(g.points, 1)}</title></circle>`;
     });
-    out += `<path d="M${x(mean)} ${cy - 20} l5 6 l-5 6 l-5 -6 z" fill="var(--card)" stroke="${r.color}" stroke-width="1.8"><title>Mean ${fmt(mean, 1)} &middot; Median ${fmt(med, 1)} &middot; middle half ${fmt(q1, 1)}-${fmt(q3, 1)}</title></path>`;
+    out += `<path d="M${x(mean)} ${cy - 7} l6 7 l-6 7 l-6 -7 z" fill="var(--card)" stroke="${r.color}" stroke-width="1.8"><title>Mean ${fmt(mean, 1)} &middot; Median ${fmt(med, 1)} &middot; middle half ${fmt(q1, 1)}-${fmt(q3, 1)}</title></path>`;
   });
   if (leagueAvg !== null) {
     out += `<line x1="${x(leagueAvg)}" x2="${x(leagueAvg)}" y1="${top - 8}" y2="${H - axisH + 4}" style="stroke:var(--ink-900)" stroke-width="1.2" stroke-dasharray="2 4"/>`;
