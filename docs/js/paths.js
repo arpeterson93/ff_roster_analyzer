@@ -326,6 +326,51 @@ export function pfRace(sim, teamId, mask) {
   };
 }
 
+// ---- path to a seed ----
+// What the sims where `teamId` lands on `seed` (0 = misses the playoffs) have in common, against all
+// sims in `mask`: the share, the usual win totals, each remaining game's side-by-side lift (how much more
+// often one result happens in those sims than overall), who sits at the neighbouring seeds, and - for the last
+// seed when points scored decide it - how often it's a points tiebreak against a team that misses out.
+export const MIN_SEED_SIMS = 100;
+export function seedPath(sim, teamId, seed, mask) {
+  const mine = sim.seeds.get(teamId), w2 = sim.wins2.get(teamId), G = sim.games.length, last = sim.playoffCount;
+  const homeAll = new Float64Array(G), homeSeed = new Float64Array(G);
+  const winCt = new Map(), above = new Map(), below = new Map();
+  let nAll = 0, nSeed = 0, tied = 0;
+  const bump = (m, k) => m.set(k, (m.get(k) || 0) + 1);
+  for (let i = 0; i < sim.n; i++) {
+    if (!mask[i]) continue;
+    nAll++;
+    for (let g = 0; g < G; g++) homeAll[g] += sim.games[g].homeWon[i];
+    if (mine[i] !== seed) continue;
+    nSeed++;
+    for (let g = 0; g < G; g++) homeSeed[g] += sim.games[g].homeWon[i];
+    bump(winCt, w2[i]);
+    let isTied = false;
+    for (const t of sim.teamIds) {
+      if (t === teamId) continue;
+      const s2 = sim.seeds.get(t)[i];
+      if (seed >= 2 && s2 === seed - 1) bump(above, t);
+      if (seed >= 1 && seed < last && s2 === seed + 1) bump(below, t);
+      if (seed === 0 && s2 === last) bump(below, t); // who takes the last seed instead of you
+      if (seed === last && s2 === 0 && sim.wins2.get(t)[i] === w2[i]) isTied = true;
+    }
+    if (isTied) tied++;
+  }
+  const wins = [...winCt.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([v, c]) => ({ wins: v / 2, share: c / nSeed }));
+  const top = (m) => [...m.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3).filter(([, c]) => c / nSeed >= 0.05).map(([t, c]) => ({ team_id: t, share: c / nSeed }));
+  const lifts = [];
+  if (nSeed) sim.games.forEach((g, gi) => {
+    const pa = homeAll[gi] / nAll, ps = homeSeed[gi] / nSeed;
+    const homeSide = ps >= pa;
+    const diff = Math.abs(ps - pa);
+    if (diff < 0.05) return;
+    lifts.push({ gi, g, winner: homeSide ? g.home : g.away, loser: homeSide ? g.away : g.home, inSeed: homeSide ? ps : 1 - ps, overall: homeSide ? pa : 1 - pa, diff, own: g.home === teamId || g.away === teamId });
+  });
+  lifts.sort((a, b) => b.diff - a.diff);
+  return { nAll, nSeed, share: nAll ? nSeed / nAll : 0, wins, lifts: lifts.slice(0, 6), above: top(above), below: top(below), tieShare: nSeed ? tied / nSeed : 0 };
+}
+
 function summarize(values) {
   const s = Array.from(values).sort((a, b) => a - b);
   if (!s.length) return { n: 0, p25: null, p50: null, p75: null };
@@ -360,7 +405,7 @@ export function renderPaths(container, data, slug, { teamId } = {}) {
     container.innerHTML = `<div class="card"><h2>Playoff paths</h2><p class="muted">No simulation paths in this build yet - they appear after the next data refresh.</p></div>`;
     return;
   }
-  const st = stateBySlug.get(slug) || { teamId: null, metric: "playoff", sortBy: "swing", picks: new Map(), pfMode: "off", pfThr: null };
+  const st = stateBySlug.get(slug) || { teamId: null, metric: "playoff", sortBy: "swing", picks: new Map(), pfMode: "off", pfThr: null, seedSel: null };
   stateBySlug.set(slug, st);
   if (teamId !== undefined && teamId !== null) st.teamId = teamId;
   if (st.teamId === null || !simAll.seeds.has(st.teamId)) {
@@ -481,6 +526,48 @@ export function renderPaths(container, data, slug, { teamId } = {}) {
       </div>`;
     }
 
+    // Path to a seed: chips for every outcome (seed 1..N, out) with their odds, and the selected one's story.
+    let seedCard = "";
+    if (count) {
+      const last = sim.playoffCount;
+      const dist = odds.dist;
+      let sel = st.seedSel;
+      if (sel === null || sel > last || !(dist[sel] > 0)) sel = dist.reduce((bi, v, i) => (v > dist[bi] ? i : bi), 0);
+      const lbl = (sd) => (sd === 0 ? "Out" : `#${sd}`);
+      const chips = dist
+        .map((v, sd) => ({ v, sd }))
+        .sort((a, b) => (a.sd === 0 ? last + 1 : a.sd) - (b.sd === 0 ? last + 1 : b.sd))
+        .map(({ v, sd }) => `<button class="player-chip ${sd === sel ? "selected" : ""}" data-seed="${sd}" ${v > 0 ? "" : "disabled"} title="${sd === 0 ? "Misses the playoffs" : `Finishes as seed ${sd}`}">${lbl(sd)} <span class="small">${v > 0 && v < 0.005 ? "<1%" : pct(v)}</span></button>`)
+        .join("");
+      const sp = seedPath(sim, tid, sel, mask);
+      const me = escapeHtml(teamName(tid));
+      const ord = (n) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? "th" : ["th", "st", "nd", "rd"][n % 10 < 4 ? n % 10 : 0]}`;
+      const what = sel === 0 ? "misses the playoffs" : `finishes as the ${ord(sel)} seed`;
+      let body;
+      if (sp.nSeed < MIN_SEED_SIMS) {
+        body = `<p class="small muted">${me} ${what} in only ${sp.nSeed.toLocaleString()} of ${sp.nAll.toLocaleString()} sims - too few to say reliably what drives it.</p>`;
+      } else {
+        const wl = sp.wins.map((w) => `<strong>${fmt(w.wins, w.wins % 1 ? 1 : 0)} wins</strong> (${pct(w.share)})`).join(", ");
+        const liftRows = sp.lifts.map((l) => `<li>${l.diff >= 0.15 ? "<strong>" : ""}${escapeHtml(teamName(l.winner))} beats ${escapeHtml(teamName(l.loser))}${l.diff >= 0.15 ? "</strong>" : ""} <span class="muted small">Wk ${l.g.week}${l.own ? " - your game" : ""}: ${pct(l.inSeed)} of these sims, vs ${pct(l.overall)} overall</span></li>`).join("");
+        const nb = (list) => list.map((r) => `${escapeHtml(teamName(r.team_id))} (${pct(r.share)})`).join(", ");
+        const neighbours = [
+          sp.above.length ? `<li>Seed ${sel - 1} is usually ${nb(sp.above)}.</li>` : "",
+          sp.below.length ? `<li>${sel === 0 ? `Whoever takes seed ${last} instead of you: ` : `Seed ${sel + 1} is usually `}${nb(sp.below)}${sel === 0 ? "" : "."}</li>` : "",
+        ].join("");
+        const tie = sel === last && sim.pfDecidesLast && sp.tieShare >= 0.05
+          ? `<li>Seed ${last} goes to points scored: in <strong>${pct(sp.tieShare)}</strong> of these sims ${me} ties a team that misses out on wins and wins the points tiebreak.</li>`
+          : "";
+        body = `<p class="small">${me} ${what} in <strong>${pct(sp.share)}</strong> of ${st.picks.size || pfMask ? "the matching" : "all"} sims (${sp.nSeed.toLocaleString()}). Usually with ${wl}.</p>
+          ${liftRows ? `<div class="path-needs-title">What's different in those sims</div><ul>${liftRows}</ul>` : `<p class="small muted">No single remaining game stands out - this outcome comes from a mix of results.</p>`}
+          ${neighbours || tie ? `<div class="path-needs-title sub">Around you</div><ul>${neighbours}${tie}</ul>` : ""}`;
+      }
+      seedCard = `<div class="card">
+        <h2>Path to a seed <span class="muted small">(pick an outcome for ${escapeHtml(teamName(tid))}; follows your what-if picks above)</span></h2>
+        <div class="player-picker" id="paths-seeds">${chips}</div>
+        ${body}
+      </div>`;
+    }
+
     const sideBtn = (r, side) => {
       const id = side === "home" ? r.g.home : r.g.away;
       const v = r.sp[side];
@@ -556,6 +643,8 @@ export function renderPaths(container, data, slug, { teamId } = {}) {
           ${lowSample ? `<span class="seed-down"> Few sims match - treat these odds as rough.</span>` : ""}</p>
       </div>
 
+      ${seedCard}
+
       ${pfCard}
 
       ${pfLadder.length ? `<div class="card">
@@ -580,7 +669,8 @@ export function renderPaths(container, data, slug, { teamId } = {}) {
         <p class="small muted">Uses the sim's tiebreaks (wins, then points scored); real seeding also looks at head-to-head and points against, so razor-thin calls can differ.</p>
       </div>`;
 
-    container.querySelector("#paths-team").addEventListener("change", (e) => { st.teamId = Number(e.target.value); st.pfMode = "off"; st.pfThr = null; draw(); });
+    container.querySelector("#paths-team").addEventListener("change", (e) => { st.teamId = Number(e.target.value); st.pfMode = "off"; st.pfThr = null; st.seedSel = null; draw(); });
+    container.querySelectorAll("#paths-seeds [data-seed]").forEach((b) => b.addEventListener("click", () => { st.seedSel = Number(b.dataset.seed); draw(); }));
     const pfModeSel = container.querySelector("#paths-pfmode");
     if (pfModeSel) pfModeSel.addEventListener("change", (e) => {
       st.pfMode = e.target.value;
