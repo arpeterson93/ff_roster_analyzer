@@ -303,6 +303,75 @@ function paByWeekTable(byPositionForPos, sortState, clickable = true) {
   return `<table>${header}<tbody>${rows}</tbody></table>`;
 }
 
+// Stats + this-week matchup rows for the PA Compare table, one per selected team.
+// Rank: 1 = most points allowed (softest) / scored (offense side) among every team at the position.
+function compareTableHtml(chosen, pos, data, mode) {
+  if (!chosen.length) return "";
+  const all = chartSeriesFor("", pos, data, mode).teams;
+  const stat = (t) => {
+    const s = chartSeriesFor(t, pos, data, mode);
+    const v = s.points.filter((x) => x !== null && x !== undefined);
+    const avg = v.length ? v.reduce((a, b) => a + b, 0) / v.length : null;
+    const sorted = v.slice().sort((a, b) => a - b);
+    const med = sorted.length ? (sorted.length % 2 ? sorted[(sorted.length - 1) / 2] : (sorted[sorted.length / 2 - 1] + sorted[sorted.length / 2]) / 2) : null;
+    const last3 = v.slice(-3);
+    const l3 = last3.length ? last3.reduce((a, b) => a + b, 0) / last3.length : null;
+    return { avg, med, l3, max: sorted.length ? sorted[sorted.length - 1] : null, min: sorted.length ? sorted[0] : null };
+  };
+  const stats = new Map(all.map((t) => [t, stat(t)]));
+  const ranked = all.filter((t) => stats.get(t).avg !== null).sort((a, b) => stats.get(b).avg - stats.get(a).avg);
+  const rankOf = new Map(ranked.map((t, i) => [t, i + 1]));
+  const detail = pos === ALL_POS ? allPositionsDetail(data) : (data.pointsAgainst || {})[pos] || { current: {}, prior: {} };
+  const hasCurrent = Object.values(detail.current || {}).some((w) => Object.keys(w).length > 0);
+  const bySeason = hasCurrent ? detail.current : {};
+  const cw = String(data.meta?.current_week);
+  const byPos = (data.recentResults || { by_position: {} }).by_position;
+  const factors = pos === ALL_POS ? allPositionsByWeek(data) : byPos[pos] || {};
+  const posSet = pos === ALL_POS ? offensePositionsOf(data) : [pos];
+  const topPlayer = (nflTeam) => {
+    const c = (data.players || []).filter((p) => p.nfl_team === nflTeam && posSet.includes(p.position));
+    if (!c.length) return null;
+    return pos === ALL_POS
+      ? c.reduce((a, b) => ((b.this_week ?? 0) > (a.this_week ?? 0) ? b : a))
+      : c.slice().sort((a, b) => (a.week_pos_rank ?? 9999) - (b.week_pos_rank ?? 9999))[0];
+  };
+  const offense = mode === "offense";
+  const rows = chosen
+    .map((t) => {
+      const st = stats.get(t);
+      // This week's opponent: a defense's entry names the offense it faces; for the offense side find the
+      // defense whose entry names this team.
+      let opp = null;
+      let away = false;
+      if (offense) {
+        for (const [d, weeks] of Object.entries(bySeason)) {
+          if (weeks[cw]?.opponent === t) { opp = d; away = weeks[cw].home === true; break; }
+        }
+      } else {
+        const e = (bySeason[t] || {})[cw];
+        if (e?.opponent) { opp = e.opponent; away = e.home === false; }
+      }
+      let matchup = `<span class="muted">${hasCurrent ? "BYE" : "-"}</span>`;
+      if (opp) {
+        const shooter = offense ? t : opp; // the offense whose top player we show
+        const pl = pos === "DST" ? null : topPlayer(shooter);
+        const who = pl
+          ? `${escapeHtml(pl.name)} <span class="muted small">${pos === ALL_POS ? escapeHtml(pl.position) : `${escapeHtml(pl.position)}${pl.week_pos_rank ?? ""}`}${pl.this_week != null ? ` &middot; ${fmt(pl.this_week, 1)} proj` : ""}</span>`
+          : `<span class="muted">-</span>`;
+        matchup = `${away ? "@" : "vs"} ${escapeHtml(teamCode(opp))}: ${who}`;
+      }
+      const f = offense ? null : factors[t];
+      const factor = f ? (f.pa_factor ?? 1) : null;
+      const adj = factor !== null && st.avg !== null ? st.avg * factor : null;
+      const diff = f && st.avg !== null ? st.avg - (f.opp_avg_excl ?? 0) : null;
+      const c = (v, d = 1) => `<td class="cell-center">${v === null || v === undefined ? "-" : fmt(v, d)}</td>`;
+      return `<tr><td><strong>${escapeHtml(teamCode(t))}</strong></td><td>${matchup}</td><td class="cell-center">${rankOf.get(t) ?? "-"}</td>${c(st.avg)}${c(st.med)}${c(st.l3)}${c(st.max)}${c(st.min)}${c(factor, 2)}${c(adj)}<td class="cell-center">${diff === null ? "-" : (diff > 0 ? "+" : "") + fmt(diff, 1)}</td></tr>`;
+    })
+    .join("");
+  const th = (l, tip) => `<th class="cell-center" title="${tip}">${l}</th>`;
+  return `<div class="table-wrap"><table><thead><tr><th>Team</th><th>Wk ${escapeHtml(cw)} matchup (opponent's top ${pos === ALL_POS ? "player" : escapeHtml(pos)})</th>${th("Rank", "1 = most points " + (offense ? "scored" : "allowed") + " among all teams")}${th("Avg", "Mean points per game")}${th("Med", "Median points per game")}${th("L3", "Average of the last 3 games")}${th("High", "Best single game")}${th("Low", "Worst single game")}${th("Factor", "Opponent-adjustment factor: league average / Opp Avg (defense side only)")}${th("Adj", "Avg x Factor")}${th("+/-", "Avg minus what the opponents normally score elsewhere (defense side only)")}</tr></thead><tbody>${rows}</tbody></table></div>`;
+}
+
 // Per-week chart data for one defense at one position: points it allowed
 // (from points_against.json, the same weekly rows the points-against modal
 // shows) vs. the average of the offense it faced that week in that offense's
@@ -666,7 +735,7 @@ export function renderMatchups(container, data) {
           return `<button class="player-chip ${on ? "selected" : ""}" data-compare-team="${escapeHtml(t)}"${on ? ` style="background:${col};border-color:${col};color:#fff"` : ""}>${escapeHtml(teamCode(t))}</button>`;
         })
         .join("");
-      wrap.innerHTML = `<div class="player-picker">${chips}</div><div class="matchups-chart" style="position:relative;height:320px"><canvas id="matchups-chart-canvas"></canvas></div>`;
+      wrap.innerHTML = `<div class="player-picker">${chips}</div><div class="matchups-chart" style="position:relative;height:320px"><canvas id="matchups-chart-canvas"></canvas></div>${compareTableHtml(chosen, pos, data, mode)}`;
       wrap.querySelectorAll("[data-compare-team]").forEach((b) =>
         b.addEventListener("click", () => {
           const t = b.dataset.compareTeam;
@@ -707,7 +776,7 @@ export function renderMatchups(container, data) {
           const byWeek = new Map(x.weeks.map((w, i) => [w, i]));
           return {
             label: teamCode(t), borderColor: col, backgroundColor: col, tension: 0.2, spanGaps: true,
-            pointStyle: STYLES[idx % STYLES.length], pointRadius: 4, pointHoverRadius: 6, borderDash: DASHES[Math.floor(idx / STYLES.length) % DASHES.length].length ? DASHES[Math.floor(idx / STYLES.length) % DASHES.length] : [],
+            borderWidth: 1.5, pointStyle: STYLES[idx % STYLES.length], pointRadius: 3, pointHoverRadius: 5, borderDash: DASHES[Math.floor(idx / STYLES.length) % DASHES.length].length ? DASHES[Math.floor(idx / STYLES.length) % DASHES.length] : [],
             data: weeks.map((w) => (byWeek.has(w) ? x.points[byWeek.get(w)] : null)),
             opps: weeks.map((w) => (byWeek.has(w) ? x.opponents[byWeek.get(w)] : null)),
           };
@@ -715,7 +784,7 @@ export function renderMatchups(container, data) {
         if (base.leagueAvg !== null) {
           datasets.push({
             label: "League Avg", data: weeks.map(() => base.leagueAvg),
-            borderColor: leagueColor, backgroundColor: leagueColor, borderDash: [2, 4], borderWidth: 1.5, pointRadius: 0, pointHoverRadius: 0, tension: 0,
+            borderColor: leagueColor, backgroundColor: leagueColor, borderDash: [2, 4], borderWidth: 1, pointRadius: 0, pointHoverRadius: 0, tension: 0,
           });
         }
         chartInstance = new window.Chart(canvas.getContext("2d"), {
@@ -778,10 +847,10 @@ export function renderMatchups(container, data) {
           data: {
             labels: series.weeks.map((w, i) => `Wk ${w} ${teamCode(series.opponents[i])}`),
             datasets: [
-              { label: `${teamSelect.value} ${pos} points ${mode === "offense" ? "scored" : "allowed"}`, data: series.points, borderColor: teamColor, backgroundColor: teamColor, tension: 0.2 },
+              { label: `${teamSelect.value} ${pos} points ${mode === "offense" ? "scored" : "allowed"}`, data: series.points, borderColor: teamColor, backgroundColor: teamColor, tension: 0.2, borderWidth: 1.5, pointRadius: 3 },
               {
                 label: mode === "offense" ? "Opponent defense's avg allowed (their other games)" : "Opponent's season avg (their other games)",
-                data: series.oppAvg, borderColor: avgColor, backgroundColor: avgColor, borderDash: [6, 4], tension: 0.2,
+                data: series.oppAvg, borderColor: avgColor, backgroundColor: avgColor, borderDash: [6, 4], tension: 0.2, borderWidth: 1.5, pointRadius: 3,
               },
               ...(series.leagueAvg === null
                 ? []
@@ -789,7 +858,7 @@ export function renderMatchups(container, data) {
                     {
                       label: "League Avg",
                       data: series.weeks.map(() => series.leagueAvg),
-                      borderColor: leagueColor, backgroundColor: leagueColor, borderDash: [2, 4], borderWidth: 1.5, pointRadius: 0, pointHoverRadius: 0, tension: 0,
+                      borderColor: leagueColor, backgroundColor: leagueColor, borderDash: [2, 4], borderWidth: 1, pointRadius: 0, pointHoverRadius: 0, tension: 0,
                     },
                   ]),
             ],
