@@ -1,4 +1,4 @@
-import { fmt, escapeHtml } from "./state.js";
+import { fmt, escapeHtml, getYourTeam } from "./state.js";
 import { colorForRatio, ratioForRank, chartTeamColor, assignTeamColors, teamCode } from "./colors.js";
 import { openPointsAgainstModal } from "./pointsagainstmodal.js";
 
@@ -435,6 +435,24 @@ function distributionSvg(rows, leagueAvg, nameOf) {
   return out + "</svg>";
 }
 
+// PA Compare's preset: the NFL teams on the other side of this week's games for the user's own rostered
+// players at the position - the defenses those players face (offense side: the players' own teams).
+// Empty when no "your team" is picked, for DST (no players), or for a bye.
+function presetCompareTeams(pos, mode, data) {
+  const yourId = getYourTeam(data.meta?.slug);
+  if (yourId === null || yourId === undefined) return [];
+  const cw = data.meta?.current_week;
+  const posSet = pos === ALL_POS ? offensePositionsOf(data) : [pos];
+  const out = new Set();
+  (data.players || []).forEach((p) => {
+    if (p.fantasy_team_id !== yourId || !posSet.includes(p.position)) return;
+    const g = (p.weekly || []).find((w) => w.week === cw);
+    if (!g || !g.opponent) return;
+    out.add(mode === "offense" ? p.nfl_team : g.opponent);
+  });
+  return [...out];
+}
+
 // Per-week chart data for one defense at one position: points it allowed
 // (from points_against.json, the same weekly rows the points-against modal
 // shows) vs. the average of the offense it faced that week in that offense's
@@ -755,6 +773,7 @@ export function renderMatchups(container, data) {
   const cstyleSelect = container.querySelector("#matchups-cstyle");
   const cstyleGroup = container.querySelector("#matchups-cstyle-group");
   const compareTeams = new Set(); // teams toggled onto the PA Compare chart
+  let comparePresetKey = null; // position|side the current selection was last preset for
   let pendingChartTeam = null; // set by a table row's chart icon, consumed by the next chart draw
 
   // One sort state per view - switching views/position/basis/type resets it
@@ -786,6 +805,12 @@ export function renderMatchups(container, data) {
     if (view === "compare") {
       const mode = chartModeSelect.value;
       const teams = chartSeriesFor("", pos, data, mode).teams;
+      // Entering a new position/side re-presets the selection to the user's matchups; later taps stick until then.
+      if (comparePresetKey !== `${pos}|${mode}`) {
+        comparePresetKey = `${pos}|${mode}`;
+        compareTeams.clear();
+        presetCompareTeams(pos, mode, data).forEach((t) => compareTeams.add(t));
+      }
       [...compareTeams].forEach((t) => { if (!teams.includes(t)) compareTeams.delete(t); });
       const chosen = teams.filter((t) => compareTeams.has(t));
       help.textContent =
@@ -794,7 +819,7 @@ export function renderMatchups(container, data) {
           : "Points each defense allowed each week at the position") +
         (cstyleSelect.value === "dist"
           ? ". One row per team: each dot is a game, the box is the middle half of games, the thick tick the median, the diamond the mean, the thin line min to max. Rows are ordered by median, most points first. Hover a dot for the week and opponent. Tap teams to add or remove them; the dotted line is the league average per team-week."
-          : ". Tap teams to add or remove them; the dotted line is the league average per team-week.") +
+          : ". Starts with " + (mode === "offense" ? "the teams your players belong to" : "the defenses your players face this week") + " at the position; tap teams to add or remove them. The dotted line is the league average per team-week.") +
         (pos === "DST" ? (mode === "offense" ? " For DST the team shown is the defense." : " For DST the team shown is the offense.") : "");
       const cs = getComputedStyle(document.documentElement);
       const ink = cs.getPropertyValue("--ink-700").trim() || "#555";
