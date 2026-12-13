@@ -543,13 +543,14 @@ export function renderMatchups(container, data) {
           <option value="position">PA by Position</option>
           <option value="week">PA by Week</option>
           <option value="chart">PA Chart</option>
+          <option value="compare">PA Compare</option>
           <option value="schedule">PA Schedule</option>
         </select></span>
         <span class="filter-group" id="matchups-pos-wrap"><label class="filter-label">Position</label>
           <select id="matchups-pos-select">${[...positions, ...(offensePositionsOf(data).length ? [ALL_POS] : [])].map((p) => `<option value="${p}">${p}</option>`).join("")}</select>
         </span>
         <span class="filter-wrap" id="matchups-team-wrap" hidden>
-          <span class="filter-group"><label class="filter-label">Team</label><select id="matchups-team-select"></select></span>
+          <span class="filter-group" id="matchups-team-group"><label class="filter-label">Team</label><select id="matchups-team-select"></select></span>
           <span class="filter-group"><label class="filter-label">Side</label><select id="matchups-chart-mode" title="Which side of the matchup to chart">
             <option value="defense">Defense: points allowed</option>
             <option value="offense">Offense: points scored</option>
@@ -614,6 +615,8 @@ export function renderMatchups(container, data) {
   let lastSchedKey = null; // position|window - a different one resets the sort (a "Wk 9" key means nothing elsewhere)
   const metricSelect = container.querySelector("#matchups-metric-select");
   let chartInstance = null;
+  const teamGroup = container.querySelector("#matchups-team-group");
+  const compareTeams = new Set(); // teams toggled onto the PA Compare chart
   let pendingChartTeam = null; // set by a table row's chart icon, consumed by the next chart draw
 
   // One sort state per view - switching views/position/basis/type resets it
@@ -634,11 +637,101 @@ export function renderMatchups(container, data) {
       chartInstance = null;
     }
     posWrap.hidden = view === "position" || view === "schedule";
-    teamWrap.hidden = view !== "chart";
+    teamWrap.hidden = view !== "chart" && view !== "compare";
+    teamGroup.hidden = view === "compare";
     schedWrap.hidden = view !== "schedule";
     basisWrap.hidden = view !== "position";
     typeWrap.hidden = view !== "position";
     sourceWrap.hidden = view !== "position";
+
+    if (view === "compare") {
+      const mode = chartModeSelect.value;
+      const teams = chartSeriesFor("", pos, data, mode).teams;
+      [...compareTeams].forEach((t) => { if (!teams.includes(t)) compareTeams.delete(t); });
+      const chosen = teams.filter((t) => compareTeams.has(t));
+      help.textContent =
+        (mode === "offense"
+          ? "Points each team's position group scored each week"
+          : "Points each defense allowed each week at the position") +
+        ". Tap teams to add or remove them; the dotted line is the league average per team-week." +
+        (pos === "DST" ? (mode === "offense" ? " For DST the team shown is the defense." : " For DST the team shown is the offense.") : "");
+      const cs = getComputedStyle(document.documentElement);
+      const ink = cs.getPropertyValue("--ink-700").trim() || "#555";
+      const grid = cs.getPropertyValue("--border").trim() || "#ddd";
+      const leagueColor = cs.getPropertyValue("--ink-900").trim() || "#1b1b18";
+      const chips = teams
+        .map((t) => {
+          const on = compareTeams.has(t);
+          const col = chartTeamColor(t, cs.getPropertyValue("--card"));
+          return `<button class="player-chip ${on ? "selected" : ""}" data-compare-team="${escapeHtml(t)}"${on ? ` style="background:${col};border-color:${col};color:#fff"` : ""}>${escapeHtml(teamCode(t))}</button>`;
+        })
+        .join("");
+      wrap.innerHTML = `<div class="player-picker">${chips}</div><div class="matchups-chart" style="position:relative;height:320px"><canvas id="matchups-chart-canvas"></canvas></div>`;
+      wrap.querySelectorAll("[data-compare-team]").forEach((b) =>
+        b.addEventListener("click", () => {
+          const t = b.dataset.compareTeam;
+          if (compareTeams.has(t)) compareTeams.delete(t);
+          else compareTeams.add(t);
+          draw();
+        })
+      );
+      const canvas = wrap.querySelector("#matchups-chart-canvas");
+      if (canvas && window.Chart) {
+        const all = chosen.map((t) => ({ t, s: chartSeriesFor(t, pos, data, mode) }));
+        const base = chartSeriesFor("", pos, data, mode);
+        const weekSet = new Set();
+        all.forEach(({ s: x }) => x.weeks.forEach((w) => weekSet.add(w)));
+        // With nothing picked yet, still span the season so the league line shows.
+        if (!all.length) {
+          const detail = pos === ALL_POS ? allPositionsDetail(data) : (data.pointsAgainst || {})[pos] || { current: {}, prior: {} };
+          const hasCur = Object.values(detail.current || {}).some((m) => Object.keys(m).length > 0);
+          Object.values(hasCur ? detail.current : detail.prior || {}).forEach((m) =>
+            Object.entries(m).forEach(([w, e]) => { if (e.points !== null && e.points !== undefined) weekSet.add(Number(w)); })
+          );
+        }
+        const weeks = [...weekSet].sort((a, b) => a - b);
+        const datasets = all.map(({ t, s: x }) => {
+          const col = chartTeamColor(t, cs.getPropertyValue("--card"));
+          const byWeek = new Map(x.weeks.map((w, i) => [w, i]));
+          return {
+            label: teamCode(t), borderColor: col, backgroundColor: col, tension: 0.2, spanGaps: true,
+            data: weeks.map((w) => (byWeek.has(w) ? x.points[byWeek.get(w)] : null)),
+            opps: weeks.map((w) => (byWeek.has(w) ? x.opponents[byWeek.get(w)] : null)),
+          };
+        });
+        if (base.leagueAvg !== null) {
+          datasets.push({
+            label: "League Avg", data: weeks.map(() => base.leagueAvg),
+            borderColor: leagueColor, backgroundColor: leagueColor, borderDash: [2, 4], borderWidth: 1.5, pointRadius: 0, pointHoverRadius: 0, tension: 0,
+          });
+        }
+        chartInstance = new window.Chart(canvas.getContext("2d"), {
+          type: "line",
+          data: { labels: weeks.map((w) => `Wk ${w}`), datasets },
+          options: {
+            maintainAspectRatio: false,
+            color: ink,
+            interaction: { mode: "index", intersect: false },
+            plugins: {
+              legend: { labels: { color: ink } },
+              tooltip: {
+                callbacks: {
+                  label: (c) => {
+                    const o = c.dataset.opps?.[c.dataIndex];
+                    return `${c.dataset.label}: ${fmt(c.parsed.y, 1)}${o ? ` (vs ${teamCode(o)})` : ""}`;
+                  },
+                },
+              },
+            },
+            scales: {
+              x: { ticks: { color: ink, autoSkip: false }, grid: { color: grid } },
+              y: { ticks: { color: ink }, grid: { color: grid }, title: { display: true, text: "Fantasy points", color: ink } },
+            },
+          },
+        });
+      }
+      return;
+    }
 
     if (view === "chart") {
       const mode = chartModeSelect.value;
