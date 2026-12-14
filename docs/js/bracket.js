@@ -257,11 +257,15 @@ export function renderBracket(container, data, slug, finishFor) {
 
     const teamLine = (id, extra = "", dim = false) =>
       `<div class="bk-team${id === yours ? " you" : ""}${dim ? " dim" : ""}"><span class="bk-seed">${seedOf.get(id) ?? ""}</span><span class="bk-name">${escapeHtml(label(id))}</span>${extra}</div>`;
-    const sideHtml = (dist) => {
+    const projOf = (t, r) => {
+      const w = (data.lineups[String(t)] || {}).weeks?.[String(weekOf(r))];
+      return w ? `<span class="bk-projcell" title="Projected score">${fmt(w.total, 1)}</span>` : "";
+    };
+    const sideHtml = (dist, r) => {
       const e = [...dist.entries()].sort((a, b) => b[1] - a[1]);
       if (!e.length) return `<div class="bk-team dim"><span class="bk-seed"></span><span class="bk-name">TBD</span></div>`;
       if (e.length === 1 && e[0][1] > 0.9995) return null; // definite - drawn by the caller with scores
-      return e.slice(0, 3).map(([id, p]) => teamLine(id, `<span class="bk-pct">${p < 0.005 ? "<1%" : pct(p)}</span>`, p < 0.15)).join("") +
+      return e.slice(0, 3).map(([id, p]) => teamLine(id, `${projOf(id, r)}<span class="bk-pct">${p < 0.005 ? "<1%" : pct(p)}</span>`, p < 0.15)).join("") +
         (e.length > 3 ? `<div class="bk-more">+${e.length - 3} more</div>` : "");
     };
     const only = (dist) => (dist.size === 1 && [...dist.values()][0] > 0.9995 ? [...dist.keys()][0] : null);
@@ -279,12 +283,17 @@ export function renderBracket(container, data, slug, finishFor) {
               const i = info(a, b, r);
               const fa = i.p, fb = 1 - i.p;
               const scored = i.state === "final" || (i.state === "live" && i.sa !== undefined && i.sa !== null);
-              const right = (p, s, win) => `<span class="bk-pct${win ? " fav" : ""}">${i.state === "final" ? fmt(s, 1) : scored ? `${fmt(s, 1)} · ${pct(p)}` : pct(p)}</span>`;
+              // Per team, in the row: projected score (not once final), the live score so far, then the win chance.
+              const right = (p, s, win, pr) => {
+                if (i.state === "final") return `<span class="bk-pct${win ? " fav" : ""}">${fmt(s, 1)}</span>`;
+                const projCell = pr === null || pr === undefined ? "" : `<span class="bk-projcell" title="Projected score">${fmt(pr, 1)}</span>`;
+                const liveCell = i.state === "live" && s !== undefined && s !== null ? `<span class="bk-livecell" title="Score so far">${fmt(s, 1)}</span>` : "";
+                return `${projCell}${liveCell}<span class="bk-pct${win ? " fav" : ""}">${pct(p)}</span>`;
+              };
               const badge = i.state === "final" ? `<span class="bk-badge">Final</span>` : i.state === "live" ? `<span class="bk-badge live">Live</span>` : "";
-              const proj = i.proj && i.state !== "final" ? `<div class="bk-proj">proj ${fmt(i.proj.ma, 1)} - ${fmt(i.proj.mb, 1)}</div>` : "";
-              return `<div class="bk-match">${badge}${teamLine(a, right(fa, i.sa, fa >= 0.5), i.state === "final" && fa < 0.5)}${teamLine(b, right(fb, i.sb, fb > 0.5), i.state === "final" && fa >= 0.5)}${proj}</div>`;
+              return `<div class="bk-match">${badge}${teamLine(a, right(fa, i.sa, fa >= 0.5, i.proj ? i.proj.ma : null), i.state === "final" && fa < 0.5)}${teamLine(b, right(fb, i.sb, fb > 0.5, i.proj ? i.proj.mb : null), i.state === "final" && fa >= 0.5)}</div>`;
             }
-            return `<div class="bk-match tbd">${a !== null ? teamLine(a) : sideHtml(m.a)}<div class="bk-vs">vs</div>${b !== null ? teamLine(b) : sideHtml(m.b)}</div>`;
+            return `<div class="bk-match tbd">${a !== null ? teamLine(a, projOf(a, r)) : sideHtml(m.a, r)}<div class="bk-vs">vs</div>${b !== null ? teamLine(b, projOf(b, r)) : sideHtml(m.b, r)}</div>`;
           })
           .join("");
         return `<div class="bk-col"><div class="bk-round">${roundName(r, br.rounds)} <span class="muted small">Wk ${weekOf(r)}</span></div>${cards}</div>`;
