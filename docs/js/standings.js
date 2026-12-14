@@ -4,6 +4,7 @@ import { scoreOf } from "./schedule.js";
 import { renderPaths } from "./paths.js";
 import { renderRetro } from "./oddsretro.js";
 import { renderScenarios } from "./scenarios.js";
+import { renderBracket } from "./bracket.js";
 
 // Sort indicator + clickable <th> - same tiny local convention matchups.js's
 // own sortTh/toggleSort/sortRows twin uses (kept as a self-contained copy
@@ -127,6 +128,7 @@ export function renderStandings(container, data, slug) {
   container.innerHTML = `<div class="seg-toggle" role="tablist">
       <button data-view="table" class="${view === "table" ? "active" : ""}">Table</button>
       <button data-view="paths" class="${view === "paths" ? "active" : ""}">Paths</button>
+      <button data-view="bracket" class="${view === "bracket" ? "active" : ""}">Bracket</button>
       <button data-view="scenarios" class="${view === "scenarios" ? "active" : ""}">Scenarios</button>
       <button data-view="retro" class="${view === "retro" ? "active" : ""}">Retrospective</button>
     </div><div id="standings-body"></div>`;
@@ -138,6 +140,7 @@ export function renderStandings(container, data, slug) {
   );
   const body = container.querySelector("#standings-body");
   if (view === "paths") renderPaths(body, data, slug);
+  else if (view === "bracket") renderBracket(body, data, slug, (teamId) => rosStatsFor(teamId, data));
   else if (view === "scenarios") renderScenarios(body, data, slug);
   else if (view === "retro") renderRetro(body, data, slug);
   else renderStandingsTable(body, data, slug, (teamId) => {
