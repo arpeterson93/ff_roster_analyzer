@@ -1738,6 +1738,9 @@ details[open] summary { margin-bottom: 8px; }
 
 /* ---- Standings > Paths view (docs/js/paths.js) ---- */
 .seg-toggle { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; margin-bottom: 12px; }
+.seg-toggle { max-width: 100%; overflow-x: auto; }
+.seg-toggle button { white-space: nowrap; flex: 0 0 auto; }
+@media (max-width: 600px) { .seg-toggle button { padding: 6px 10px; } }
 .seg-toggle button { border: 0; background: var(--card); color: var(--ink-700); padding: 6px 16px; font-size: 13px; cursor: pointer; }
 .retro-controls { margin: 4px 0 8px; }
 .retro-svg { width: 100%; height: auto; display: block; }

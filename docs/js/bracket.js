@@ -327,7 +327,7 @@ export function renderBracket(container, data, slug, finishFor) {
 
     container.innerHTML = `
       <div class="card">
-        <h2>Playoff bracket <span class="muted small">(${N} teams${reseed ? ", reseeded each round" : ""})</span></h2>
+        <h2>Playoff bracket${reseed ? ' <span class="muted small">(reseeded each round)</span>' : ""}</h2>
         ${regDone ? "" : `<div class="select-row"><div class="filter-group"><span class="filter-label">Seeds from</span>
           <select id="bk-basis"><option value="projected" ${st.basis === "projected" ? "selected" : ""}>Projected finish</option><option value="current" ${st.basis === "current" ? "selected" : ""}>Current standings</option></select></div></div>`}
         <p class="small muted">${basisNote} Percentages are each team's chance to win that game, from projected lineup scores; they turn live once a game starts and into the final score when it ends. Rounds after the first show who can land in each slot.</p>
@@ -335,7 +335,7 @@ export function renderBracket(container, data, slug, finishFor) {
       </div>
       <div class="card">
         <h2>Odds from this bracket</h2>
-        <div class="table-wrap"><table class="path-ladder"><thead><tr><th>Seed</th><th>Team</th>${heads}<th title="Chance to win the championship given this exact bracket">Champion</th><th title="Chance from the full season simulation, which also accounts for the seeds still changing">Sim champ%</th></tr></thead><tbody>${rows}</tbody></table></div>
+        <div class="table-wrap"><table class="path-ladder"><thead><tr><th>Seed</th><th>Team</th>${heads}<th title="Chance to win the title if the bracket is exactly as shown above (seeds locked in)">Title odds (this bracket)</th><th title="Chance from the full season simulation, which also lets seeds change and includes teams that may miss the bracket">Title odds (season sim)</th></tr></thead><tbody>${rows}</tbody></table></div>
       </div>`;
     const sel = container.querySelector("#bk-basis");
     if (sel) sel.addEventListener("change", (e) => { st.basis = e.target.value; draw(); });
