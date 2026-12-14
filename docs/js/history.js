@@ -7,9 +7,11 @@
 // rest of the league's average that week instead.
 
 import { escapeHtml, fmt, getYourTeam } from "./state.js";
+import { reconstructSeason } from "./bracket.js";
 
 const VIEW_LIST = [
   ["alltime", "All-Time"],
+  ["brackets", "Brackets"],
   ["wc", "Win Confidence"],
   ["power", "Power Rankings"],
   ["sched", "Schedules"],
@@ -474,7 +476,86 @@ export function renderHistory(container, data, slug) {
     });
   }
 
+  // -------------------------------------------------------------- Brackets
+  // Every finished season's championship bracket, rebuilt from the per-game rows (see bracket.js's reconstructSeason).
+  function bracketsBySeason() {
+    if (state.brackets) return state.brackets;
+    const ix = Object.fromEntries(h.games_cols.map((c, i) => [c, i]));
+    const out = new Map();
+    seasonKeys.forEach((sKey) => {
+      const rows = h.games.filter((g) => String(g[ix.season]) === String(sKey));
+      const playoffWeeks = rows.filter((g) => g[ix.playoff]).map((g) => g[ix.week]);
+      if (!playoffWeeks.length) return; // season still in its regular season
+      const reg = Math.min(...playoffWeeks) - 1;
+      const r = reconstructSeason(rows.map((g) => ({ week: g[ix.week], team: g[ix.manager], opp: g[ix.opp], pf: g[ix.pf], pa: g[ix.pa] })), reg, Math.max(...playoffWeeks));
+      if (r) out.set(String(sKey), r);
+    });
+    state.brackets = out;
+    return out;
+  }
+  function viewBrackets() {
+    const all = bracketsBySeason();
+    const seasons = [...all.keys()].reverse();
+    if (!seasons.length) return `<div class="card"><h2>Playoff brackets</h2><p class="muted">No completed playoffs in this league's history yet.</p></div>`;
+    if (!state.bkSeason || !all.has(state.bkSeason)) state.bkSeason = seasons[0];
+    const name = (t) => managers[t];
+    const r = all.get(state.bkSeason);
+    const recOf = (t) => { const x = r.record.get(t); return x ? rec(x.w, x.l, x.t) : ""; };
+    const line = (t, score, won, lost) =>
+      `<div class="bk-team${t === (yourManager === null ? -1 : managers.indexOf(yourManager)) ? " you" : ""}${lost ? " dim" : ""}${won ? " bk-win" : ""}"><span class="bk-name">${escapeHtml(name(t))} <span class="muted small">${recOf(t)}</span></span>${score === null ? "" : `<span class="bk-pct${won ? " fav" : ""}">${fmt(score, 1)}</span>`}</div>`;
+    const cols = r.rounds.map((rd, i) => {
+      const left = r.rounds.length - 1 - i;
+      const title = left === 0 ? "Championship" : left === 1 ? "Semifinals" : left === 2 ? "Quarterfinals" : `Round ${i + 1}`;
+      const cards = rd.slots.map((sl) => {
+        if (sl.bye !== undefined) return `<div class="bk-match bye">${line(sl.bye, null, false, false).replace("</div>", `<span class="bk-pct">bye</span></div>`)}</div>`;
+        const g = sl.game;
+        return `<div class="bk-match">${line(g.a, g.sa, g.winner === g.a, g.winner === g.b)}${line(g.b, g.sb, g.winner === g.b, g.winner === g.a)}</div>`;
+      }).join("");
+      return `<div class="bk-col"><div class="bk-round">${title} <span class="muted small">Wk ${rd.week}</span></div>${cards}</div>`;
+    }).join("");
+    // Champions by season + a manager leaderboard (titles, title games, playoff trips, playoff game record).
+    const champRows = [...all.entries()].reverse().map(([sKey, b]) => {
+      const fg = b.rounds[b.rounds.length - 1].slots[0].game;
+      const cs = fg.winner === fg.a ? fg.sa : fg.sb, rs = fg.winner === fg.a ? fg.sb : fg.sa;
+      return `<tr data-bk-season="${sKey}" class="clickable-row${sKey === state.bkSeason ? " your-team-row" : ""}"><td>${sKey}</td><td>${mgrLabel(name(b.champion))}</td><td>${mgrLabel(name(b.runnerUp))}</td><td>${fmt(cs, 1)}-${fmt(rs, 1)}</td><td>${b.N}</td></tr>`;
+    }).join("");
+    const lb = new Map();
+    const lbRow = (t) => { if (!lb.has(t)) lb.set(t, { titles: 0, finals: 0, trips: 0, w: 0, l: 0 }); return lb.get(t); };
+    all.forEach((b) => {
+      b.rounds.forEach((rd, i) => {
+        rd.slots.forEach((sl) => {
+          if (sl.bye !== undefined) { lbRow(sl.bye).trips += i === 0 ? 1 : 0; return; }
+          const g = sl.game;
+          [g.a, g.b].forEach((t) => { const x = lbRow(t); if (i === 0) x.trips++; if (g.winner === t) x.w++; else x.l++; });
+        });
+      });
+      const fg = b.rounds[b.rounds.length - 1].slots[0].game;
+      lbRow(fg.winner).titles++;
+      lbRow(fg.winner === fg.a ? fg.b : fg.a).finals++;
+      lbRow(fg.winner).finals++;
+    });
+    const lbRows = [...lb.entries()].sort((a, b) => b[1].titles - a[1].titles || b[1].finals - a[1].finals || b[1].trips - a[1].trips || b[1].w - a[1].w)
+      .map(([t, x]) => `<tr${rowClass(name(t))}><td>${mgrLabel(name(t))}</td><td>${x.titles}</td><td>${x.finals}</td><td>${x.trips}</td><td>${x.w}-${x.l}</td></tr>`).join("");
+    return `<div class="card">
+        <h2>Playoff bracket <span class="muted small">(${state.bkSeason}: ${r.N} teams)</span></h2>
+        <div class="select-row"><span class="filter-group"><label class="filter-label">Season</label><select data-bk-select>${seasons.map((y) => `<option ${y === state.bkSeason ? "selected" : ""}>${y}</option>`).join("")}</select></span></div>
+        <p class="small muted">Rebuilt from each season's playoff results (records shown are regular-season). Champion: <strong>${escapeHtml(name(r.champion))}</strong>, over ${escapeHtml(name(r.runnerUp))}.</p>
+        <div class="bk-scroll"><div class="bk">${cols}</div></div>
+      </div>
+      <div class="card"><h2>Champions</h2>
+        <div class="table-wrap"><table class="path-ladder"><thead><tr><th>Season</th><th>Champion</th><th>Runner-up</th><th>Final score</th><th>Teams</th></tr></thead><tbody>${champRows}</tbody></table></div>
+        <p class="small muted">Tap a season to see its bracket.</p></div>
+      <div class="card"><h2>Playoff history by manager</h2>
+        <div class="table-wrap"><table class="path-ladder"><thead><tr><th>Manager</th><th>Titles</th><th>Title games</th><th>Playoff trips</th><th>Playoff games W-L</th></tr></thead><tbody>${lbRows}</tbody></table></div></div>`;
+  }
+  function afterBrackets() {
+    const sel = container.querySelector("[data-bk-select]");
+    if (sel) sel.addEventListener("change", () => { state.bkSeason = sel.value; render(); });
+    container.querySelectorAll("[data-bk-season]").forEach((tr) => tr.addEventListener("click", () => { state.bkSeason = tr.dataset.bkSeason; render(); }));
+  }
+
   const VIEW_FNS = {
+    brackets: [viewBrackets, afterBrackets],
     alltime: [viewAllTime, afterAllTime], wc: [viewWc, afterWc], power: [viewPower, afterPower],
     sched: [viewSched, afterSched], mer: [viewMer, afterMer], pos: [viewPos, afterPos], league: [viewLeague, afterLeague],
   };

@@ -114,6 +114,82 @@ export function projectedSeeds(rows, divisionWinnersFirst) {
   return [...winners, ...rest].map((r) => r.team_id);
 }
 
+// Rebuild a finished season's championship bracket from its game rows alone (the history data flags playoff weeks but
+// not which games were the title bracket vs. consolation, and historical seeds/tiebreaks aren't recorded). It works
+// backwards from the final week: a candidate championship game needs both teams to have won a game the week before,
+// those games' four teams to have each won in the round before (or had no game there - a first-round bye), and so on
+// to the first playoff week. Of the candidates that chain all the way back, the one whose field has the best
+// regular-season records is the title bracket. rows: [{week, team, opp, pf, pa}], each game from both sides.
+// Returns {N, rounds: [{week, slots: [{game} | {bye}]}], champion, runnerUp, record: Map(team -> {w, l, t, pf})}.
+export function reconstructSeason(rows, regWeeks, finalWeek) {
+  const record = new Map();
+  rows.filter((g) => g.week <= regWeeks).forEach((g) => {
+    const s = record.get(g.team) || { w: 0, l: 0, t: 0, pf: 0 };
+    if (g.pf > g.pa) s.w++; else if (g.pf < g.pa) s.l++; else s.t++;
+    s.pf += g.pf;
+    record.set(g.team, s);
+  });
+  const winsOf = (t) => (record.get(t)?.w || 0) + 0.5 * (record.get(t)?.t || 0);
+  const gameAt = new Map(); // `${week}|${team}` -> {a, b, sa, sb, winner}
+  let lastWeek = 0;
+  rows.filter((g) => g.week > regWeeks && g.week <= finalWeek && g.opp !== null && g.opp !== undefined).forEach((g) => {
+    const winner = g.pf > g.pa ? g.team : g.pf < g.pa ? g.opp : null;
+    gameAt.set(`${g.week}|${g.team}`, { a: g.team, b: g.opp, sa: g.pf, sb: g.pa, winner });
+    lastWeek = Math.max(lastWeek, g.week);
+  });
+  if (!lastWeek || lastWeek <= regWeeks) return null;
+  const firstWeek = regWeeks + 1;
+  const tryFinal = (finalGame) => {
+    if (finalGame.winner === null) return null;
+    // Walk back one round at a time. `field` = teams alive going into the round after `week`.
+    const rounds = [{ week: lastWeek, games: [finalGame], byes: [] }];
+    let field = [finalGame.a, finalGame.b];
+    for (let week = lastWeek - 1; week >= firstWeek; week--) {
+      const games = new Map(), byes = [];
+      for (const t of field) {
+        const g = gameAt.get(`${week}|${t}`);
+        if (!g) {
+          if (week !== firstWeek) return null; // only the first round has byes
+          byes.push(t);
+        } else if (g.winner !== t) return null; // an advancing team must have won
+        else games.set([g.a, g.b].sort((x, y) => x - y).join("|"), g);
+      }
+      const gl = [...games.values()];
+      if (!gl.length) return null;
+      rounds.unshift({ week, games: gl, byes });
+      field = [...gl.flatMap((g) => [g.a, g.b]), ...byes];
+    }
+    return { rounds, field };
+  };
+  let best = null;
+  for (const [key, fg] of gameAt) {
+    if (!key.startsWith(`${lastWeek}|`) || fg.a > fg.b) continue; // each last-week game once
+    const r = tryFinal(fg);
+    if (!r) continue;
+    const strength = r.field.reduce((sum, t) => sum + winsOf(t), 0) / r.field.length;
+    if (!best || strength > best.strength) best = { ...r, strength, finalGame: fg };
+  }
+  if (!best) return null;
+  // Order each round's slots in bracket-tree order (a game sits between the two games its teams came from).
+  const rounds = best.rounds;
+  const place = (r, team) => {
+    // The slot in round r holding `team`: the game it played there, or its first-round bye.
+    const g = rounds[r].games.find((x) => x.a === team || x.b === team);
+    return g ? { game: g } : { bye: team };
+  };
+  const slotsByRound = rounds.map(() => []);
+  const walk = (r, slot) => {
+    slotsByRound[r].push(slot);
+    if (r === 0 || slot.bye !== undefined) return;
+    walk(r - 1, place(r - 1, slot.game.a));
+    walk(r - 1, place(r - 1, slot.game.b));
+  };
+  walk(rounds.length - 1, { game: best.finalGame });
+  const out = rounds.map((rd, r) => ({ week: rd.week, slots: slotsByRound[r] }));
+  const fg = best.finalGame;
+  return { N: best.field.length, rounds: out, champion: fg.winner, runnerUp: fg.winner === fg.a ? fg.b : fg.a, record };
+}
+
 // ---------- rendering ----------
 
 const pct = (x) => `${fmt(x * 100, 0)}%`;

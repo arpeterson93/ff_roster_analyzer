@@ -1881,3 +1881,4 @@ html body .trend-metric-table select { padding-right: 20px; background-position:
 .bk-vs, .bk-more, .bk-proj { font-size: 10.5px; color: var(--ink-500); text-align: center; padding: 1px 0; }
 .bk-badge { position: absolute; top: -8px; right: 8px; font-size: 10px; background: var(--border); color: var(--ink-700); border-radius: 999px; padding: 0 7px; }
 .bk-badge.live { background: var(--red-600); color: #fff; }
+.bk-team.bk-win .bk-name { font-weight: 700; }
