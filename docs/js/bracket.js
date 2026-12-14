@@ -192,6 +192,20 @@ export function reconstructSeason(rows, regWeeks, finalWeek) {
 
 // ---------- rendering ----------
 
+// One grid for the whole bracket so every later-round game sits vertically centered between the two games feeding it:
+// round r's k-th card spans 2^r rows of the first round's row count. columns: [{title, cards: [html]}] in round order.
+export function bracketGridHtml(columns) {
+  const leaves = Math.max(1, columns[0].cards.length);
+  const head = columns.map((c, r) => `<div class="bk-round" style="grid-column:${r + 1};grid-row:1">${c.title}</div>`).join("");
+  const cells = columns
+    .map((c, r) => {
+      const span = 2 ** r;
+      return c.cards.map((html, k) => `<div class="bk-cell" style="grid-column:${r + 1};grid-row:${k * span + 2} / span ${span}">${html}</div>`).join("");
+    })
+    .join("");
+  return `<div class="bk-scroll"><div class="bk-grid" style="grid-template-columns:repeat(${columns.length}, 270px);grid-template-rows:auto repeat(${leaves}, minmax(84px, auto))">${head}${cells}</div></div>`;
+}
+
 const pct = (x) => `${fmt(x * 100, 0)}%`;
 const stateBySlug = new Map();
 
@@ -270,8 +284,7 @@ export function renderBracket(container, data, slug, finishFor) {
     };
     const only = (dist) => (dist.size === 1 && [...dist.values()][0] > 0.9995 ? [...dist.keys()][0] : null);
 
-    const cols = br.matchups
-      .map((ms, r) => {
+    const cols = br.matchups.map((ms, r) => {
         const cards = ms
           .map((m, k) => {
             const a = only(m.a), b = only(m.b);
@@ -295,10 +308,9 @@ export function renderBracket(container, data, slug, finishFor) {
             }
             return `<div class="bk-match tbd">${a !== null ? teamLine(a, projOf(a, r)) : sideHtml(m.a, r)}<div class="bk-vs">vs</div>${b !== null ? teamLine(b, projOf(b, r)) : sideHtml(m.b, r)}</div>`;
           })
-          .join("");
-        return `<div class="bk-col"><div class="bk-round">${roundName(r, br.rounds)} <span class="muted small">Wk ${weekOf(r)}</span></div>${cards}</div>`;
-      })
-      .join("");
+          ;
+        return { title: `${roundName(r, br.rounds)} <span class="muted small">Wk ${weekOf(r)}</span>`, cards };
+      });
 
     // Odds table: everyone in the bracket, from this exact bracket (champion), with the sim's own title odds beside it.
     const reach = (team, r) => (r === 0 ? 1 : br.matchups[r].reduce((s, m) => s + (m.a.get(team) || 0) + (m.b.get(team) || 0), 0));
@@ -319,7 +331,7 @@ export function renderBracket(container, data, slug, finishFor) {
         ${regDone ? "" : `<div class="select-row"><div class="filter-group"><span class="filter-label">Seeds from</span>
           <select id="bk-basis"><option value="projected" ${st.basis === "projected" ? "selected" : ""}>Projected finish</option><option value="current" ${st.basis === "current" ? "selected" : ""}>Current standings</option></select></div></div>`}
         <p class="small muted">${basisNote} Percentages are each team's chance to win that game, from projected lineup scores; they turn live once a game starts and into the final score when it ends. Rounds after the first show who can land in each slot.</p>
-        <div class="bk-scroll"><div class="bk">${cols}</div></div>
+        ${bracketGridHtml(cols)}
       </div>
       <div class="card">
         <h2>Odds from this bracket</h2>

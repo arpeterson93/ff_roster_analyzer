@@ -7,7 +7,7 @@
 // rest of the league's average that week instead.
 
 import { escapeHtml, fmt, getYourTeam } from "./state.js";
-import { reconstructSeason } from "./bracket.js";
+import { reconstructSeason, bracketGridHtml } from "./bracket.js";
 
 const VIEW_LIST = [
   ["alltime", "All-Time"],
@@ -510,9 +510,9 @@ export function renderHistory(container, data, slug) {
         if (sl.bye !== undefined) return `<div class="bk-match bye">${line(sl.bye, null, false, false).replace("</div>", `<span class="bk-pct">bye</span></div>`)}</div>`;
         const g = sl.game;
         return `<div class="bk-match">${line(g.a, g.sa, g.winner === g.a, g.winner === g.b)}${line(g.b, g.sb, g.winner === g.b, g.winner === g.a)}</div>`;
-      }).join("");
-      return `<div class="bk-col"><div class="bk-round">${title} <span class="muted small">Wk ${rd.week}</span></div>${cards}</div>`;
-    }).join("");
+      });
+      return { title: `${title} <span class="muted small">Wk ${rd.week}</span>`, cards };
+    });
     // Champions by season + a manager leaderboard (titles, title games, playoff trips, playoff game record).
     const champRows = [...all.entries()].reverse().map(([sKey, b]) => {
       const fg = b.rounds[b.rounds.length - 1].slots[0].game;
@@ -540,7 +540,7 @@ export function renderHistory(container, data, slug) {
         <h2>Playoff bracket <span class="muted small">(${state.bkSeason}: ${r.N} teams)</span></h2>
         <div class="select-row"><span class="filter-group"><label class="filter-label">Season</label><select data-bk-select>${seasons.map((y) => `<option ${y === state.bkSeason ? "selected" : ""}>${y}</option>`).join("")}</select></span></div>
         <p class="small muted">Rebuilt from each season's playoff results (records shown are regular-season). Champion: <strong>${escapeHtml(name(r.champion))}</strong>, over ${escapeHtml(name(r.runnerUp))}.</p>
-        <div class="bk-scroll"><div class="bk">${cols}</div></div>
+        ${bracketGridHtml(cols)}
       </div>
       <div class="card"><h2>Champions</h2>
         <div class="table-wrap"><table class="path-ladder"><thead><tr><th>Season</th><th>Champion</th><th>Runner-up</th><th>Final score</th><th>Teams</th></tr></thead><tbody>${champRows}</tbody></table></div>
