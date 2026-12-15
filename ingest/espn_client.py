@@ -206,14 +206,19 @@ class EspnClient:
         for week in range(1, settings.final_week + 1):
             time.sleep(_REQUEST_PACING_SEC)
             for m in self._league.scoreboard(week=week):
-                if m.home_team is None or m.away_team is None:
-                    continue  # bye in an odd-team playoff bracket
+                # espn_api's Matchup has NO away_team attribute at all for a
+                # playoff bye (only home_team is set), so a plain m.away_team
+                # raised AttributeError the moment ESPN rolled to week 15 -
+                # which stalled every run and left the site on the old week.
+                home, away = getattr(m, "home_team", None), getattr(m, "away_team", None)
+                if not hasattr(home, "team_id") or not hasattr(away, "team_id"):
+                    continue  # bye (or an unresolved slot) in a playoff bracket
                 played = week < self._league.current_week
                 matchups.append(
                     Matchup(
                         week=week,
-                        home_team_id=m.home_team.team_id,
-                        away_team_id=m.away_team.team_id,
+                        home_team_id=home.team_id,
+                        away_team_id=away.team_id,
                         home_score=m.home_score if played else None,
                         away_score=m.away_score if played else None,
                         played=played,
