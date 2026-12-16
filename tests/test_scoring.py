@@ -124,11 +124,13 @@ def test_uncomputable_dst_stats_always_score_zero(caplog):
     assert "1PSF" in caplog.text
 
 
-def test_espn_points_allowed_excludes_defensive_and_return_scores():
+def test_espn_points_allowed_excludes_defensive_scores_but_not_return_tds():
     from engine.scoring import espn_points_allowed
     # MIN @ SF 2026 wk 11: SF 35 with a pick-six -> ESPN charges MIN with 28.
     assert espn_points_allowed(35, {"def_tds": 1}) == 28
-    assert espn_points_allowed(20, {"special_teams_tds": 1, "def_safeties": 1}) == 11
+    # A safety is left out, but a kickoff/punt return TD still counts against the D/ST.
+    assert espn_points_allowed(20, {"special_teams_tds": 1, "def_safeties": 1}) == 18
+    assert espn_points_allowed(35, {"special_teams_tds": 1}) == 35
     assert espn_points_allowed(24, {}) == 24
     assert espn_points_allowed(24, None) == 24
 
@@ -152,3 +154,22 @@ def test_dst_ya_bracket_uses_net_yards():
     rules = ScoringRules.from_espn([{"id": 1, "abbr": "YA199", "points": 3}, {"id": 2, "abbr": "YA299", "points": 2}], is_dst=True)
     ya = espn_yards_allowed({"passing_yards": 163, "rushing_yards": 54, "sack_yards_lost": -24})
     assert rules.dst_points_for_row({}, points_allowed=9, yards_allowed=ya) == 3
+
+
+def test_non_offense_points_leaves_return_tds_with_the_defense():
+    import polars as pl
+    from ingest.nfl_data import non_offense_points
+    base = dict(game_id="G", touchdown=0, td_team=None, posteam=None, defteam=None, safety=0, own_kickoff_recovery_td=0,
+                extra_point_attempt=0, two_point_attempt=0, extra_point_result=None, two_point_conv_result=None,
+                punt_blocked=0, defensive_two_point_conv=0)
+    plays = [
+        {**base, "play_id": 1, "play_type": "kickoff", "posteam": "NYJ", "td_team": "LV", "touchdown": 1},  # kick return TD
+        {**base, "play_id": 2, "play_type": "extra_point", "posteam": "LV", "extra_point_attempt": 1, "extra_point_result": "good"},
+        {**base, "play_id": 3, "play_type": "punt", "posteam": "NYJ", "td_team": "LV", "touchdown": 1},  # punt return TD
+        {**base, "play_id": 4, "play_type": "punt", "posteam": "NYJ", "td_team": "LV", "touchdown": 1, "punt_blocked": 1},  # blocked punt TD
+        {**base, "play_id": 41, "play_type": "extra_point", "posteam": "LV", "extra_point_attempt": 1, "extra_point_result": "good"},
+        {**base, "play_id": 5, "play_type": "pass", "posteam": "NYJ", "td_team": "LV", "touchdown": 1, "defteam": "LV"},  # pick-six
+        {**base, "play_id": 6, "play_type": "extra_point", "posteam": "LV", "extra_point_attempt": 1, "extra_point_result": "good"},
+    ]
+    out = non_offense_points(pl.DataFrame(plays))
+    assert out == {("G", "LV"): 14.0}  # blocked punt + PAT (7) and pick-six + PAT (7); the plain return TDs are not excluded
