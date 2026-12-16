@@ -134,9 +134,13 @@ def play_by_play(seasons: int | list[int], current_season: int | None = None, ma
 
 
 def non_offense_points(pbp: pl.DataFrame) -> dict[tuple[str, str], float]:
-    """(game_id, team) -> points that team scored without its offense: defensive and return TDs
-    with their extra point / 2-pointer, safeties, and defensive 2-point returns. ESPN leaves
-    these out of the other defense's points allowed."""
+    """(game_id, team) -> points that team scored without its offense AND that ESPN leaves out of
+    the other defense's points allowed: defensive TDs (interception / fumble / blocked-kick
+    returns) with their extra point / 2-pointer, safeties, and defensive 2-point returns.
+
+    Kickoff and punt RETURN touchdowns (and their tries) are deliberately NOT here: ESPN charges
+    them to the defense that was on the field as points allowed (e.g. a 95-yard kickoff return
+    TD plus the PAT is 7 against the kicking team's D/ST)."""
     out: dict[tuple[str, str], float] = {}
     if pbp.height == 0:
         return out
@@ -150,7 +154,8 @@ def non_offense_points(pbp: pl.DataFrame) -> dict[tuple[str, str], float]:
         rows = g.to_dicts()
         game_id = rows[0]["game_id"]
         for i, r in enumerate(rows):
-            if r.get("touchdown") == 1 and r.get("td_team") and (r.get("td_team") != r.get("posteam") or r.get("own_kickoff_recovery_td") == 1):
+            is_return_td = r.get("play_type") == "kickoff" or (r.get("play_type") == "punt" and r.get("punt_blocked") != 1)
+            if r.get("touchdown") == 1 and r.get("td_team") and not is_return_td and (r.get("td_team") != r.get("posteam") or r.get("own_kickoff_recovery_td") == 1):
                 team = r["td_team"]
                 pts = 6.0
                 for nxt in rows[i + 1:i + 4]:  # the try is the next scrimmage-type play

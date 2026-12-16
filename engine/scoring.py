@@ -226,8 +226,8 @@ def espn_yards_allowed(opp_row: dict) -> float:
 
 def espn_points_allowed(game_score: float, scoring_team_row: dict | None, game_id: str | None = None, scoring_team: str | None = None) -> float:
     """Points allowed by a D/ST the way ESPN counts them: the opponent's final score minus
-    what that opponent scored without its offense - defensive TDs (pick-sixes, fumble returns),
-    return TDs, safeties and defensive 2-pointers. The exact figure comes from play-by-play when
+    what that opponent scored with its own defense - defensive TDs (pick-sixes, fumble returns),
+    safeties and defensive 2-pointers. Kickoff/punt return TDs still count against the D/ST. The exact figure comes from play-by-play when
     registered for the game; otherwise it is estimated from team_stats, assuming each TD carried
     a good extra point (7)."""
     exact = _PBP_NON_OFFENSE.get((game_id, scoring_team)) if game_id and scoring_team else None
@@ -235,7 +235,8 @@ def espn_points_allowed(game_score: float, scoring_team_row: dict | None, game_i
         return max(0.0, game_score - exact)
     if not scoring_team_row:
         return game_score
-    non_offense = 7 * (_get(scoring_team_row, "def_tds") + _get(scoring_team_row, "special_teams_tds")) + 2 * _get(scoring_team_row, "def_safeties")
+    # Return TDs (special_teams_tds) are NOT subtracted: ESPN charges them to the defense.
+    non_offense = 7 * _get(scoring_team_row, "def_tds") + 2 * _get(scoring_team_row, "def_safeties")
     return max(0.0, game_score - non_offense)
 
 
