@@ -11,7 +11,10 @@ app in headless Chromium, and for each league + position picks PA Compare > Dist
 teams selected. The chart, and separately the sorted table under it, are lifted into clean white
 cards with a title (and a one-line key for the chart), then saved at 2x. Needs playwright (`pip install playwright && playwright install chromium`).
 
-League -> label: o-league is scored Standard, any-given-sunday is Half PPR.
+Labels: o-league is scored Standard and any-given-sunday Half PPR, which only matters where reception
+points count. So RB / WR / TE get one image set per league; QB and K get a single, unlabeled set from
+any-given-sunday (the more typical default scoring); D/ST (only any-given-sunday has it) is labeled
+"ESPN scoring".
 """
 from __future__ import annotations
 
@@ -32,6 +35,16 @@ ROOT = Path(__file__).resolve().parents[1]
 LEAGUES = {"o-league": "Standard", "any-given-sunday": "Half PPR"}
 POSITIONS = ["QB", "RB", "WR", "TE", "K", "DST"]
 POS_NAME = {"DST": "D/ST"}
+DEFAULT_LEAGUE = "any-given-sunday"
+
+
+def variant(pos: str, slug: str) -> tuple[bool, str | None]:
+    """(make an image for this league + position?, scoring label shown in the title or None)."""
+    if pos in ("QB", "K"):
+        return slug == DEFAULT_LEAGUE, None
+    if pos == "DST":
+        return slug == DEFAULT_LEAGUE, "ESPN scoring"
+    return True, LEAGUES[slug]
 
 
 def build_site(tmp: Path, through_week: int) -> Path:
@@ -90,6 +103,9 @@ def main() -> None:
                 page.select_option("#matchups-cstyle", "dist")
                 page.select_option("#matchups-chart-mode", "defense")
                 for pos in POSITIONS:
+                    make, pos_label = variant(pos, slug)
+                    if not make:
+                        continue
                     if page.locator(f'#matchups-pos-select option[value="{pos}"]').count() == 0:
                         print(f"{slug}: no {pos}, skipped")
                         continue
@@ -103,7 +119,8 @@ def main() -> None:
                             break
                         off.first.click()
                     n_teams = page.locator("[data-compare-team].selected").count()
-                    title = f"{POS_NAME.get(pos, pos)}: fantasy points allowed by NFL defenses, {label}"
+                    title = f"{POS_NAME.get(pos, pos)}: fantasy points allowed by NFL defenses" + (f", {pos_label}" if pos_label else "")
+                    prefix = (pos_label.lower().replace(" ", "-") + "_") if pos_label else ""
                     key = "Each dot is a game. Box = middle half of games, thick line = median, diamond = mean, dotted line = league average."
                     page.evaluate(
                         """([title, key]) => {
@@ -119,7 +136,7 @@ def main() -> None:
                         }""",
                         [title, key],
                     )
-                    dest = out / f"{label.lower().replace(' ', '-')}_{pos.lower()}.png"
+                    dest = out / f"{prefix}{pos.lower()}.png"
                     page.mouse.move(0, 0)  # the last chip click leaves the pointer hovering something
                     page.locator("#shot").screenshot(path=str(dest))
                     print(f"{dest.name}: {n_teams} teams")
@@ -142,7 +159,7 @@ def main() -> None:
                         }""",
                         title,
                     )
-                    dest_t = out / f"{label.lower().replace(' ', '-')}_{pos.lower()}_table.png"
+                    dest_t = out / f"{prefix}{pos.lower()}_table.png"
                     page.mouse.move(0, 0)
                     card_box = page.locator("#shot").bounding_box()
                     table_box = page.locator("#shot table").bounding_box()
