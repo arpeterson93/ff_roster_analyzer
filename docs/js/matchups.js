@@ -307,6 +307,8 @@ function paByWeekTable(byPositionForPos, sortState, clickable = true) {
 // Rank: 1 = most points allowed (softest) / scored (offense side) among every team at the position.
 function compareTableHtml(chosen, pos, data, mode) {
   if (!chosen.length) return "";
+  // Team abbreviations take the team color when it reads on the card (else its secondary), like the chart labels.
+  const cardBg = getComputedStyle(document.documentElement).getPropertyValue("--card").trim() || "#ffffff";
   const all = chartSeriesFor("", pos, data, mode).teams;
   const stat = (t) => {
     const s = chartSeriesFor(t, pos, data, mode);
@@ -366,7 +368,7 @@ function compareTableHtml(chosen, pos, data, mode) {
       const adj = factor !== null && st.avg !== null ? st.avg * factor : null;
       const diff = f && st.avg !== null ? st.avg - (f.opp_avg_excl ?? 0) : null;
       const c = (v, d = 1) => `<td class="cell-center">${v === null || v === undefined ? "-" : fmt(v, d)}</td>`;
-      return `<tr><td><strong>${escapeHtml(teamCode(t))}</strong></td><td>${matchup}</td><td class="cell-center">${rankOf.get(t) ?? "-"}</td>${c(st.avg)}${c(st.med)}${c(st.l3)}${c(st.max)}${c(st.min)}${c(factor, 2)}${c(adj)}<td class="cell-center">${diff === null ? "-" : (diff > 0 ? "+" : "") + fmt(diff, 1)}</td></tr>`;
+      return `<tr><td><strong style="color:${chartTeamColor(t, cardBg)}">${escapeHtml(teamCode(t))}</strong></td><td>${matchup}</td><td class="cell-center">${rankOf.get(t) ?? "-"}</td>${c(st.avg)}${c(st.med)}${c(st.l3)}${c(st.max)}${c(st.min)}${c(factor, 2)}${c(adj)}<td class="cell-center">${diff === null ? "-" : (diff > 0 ? "+" : "") + fmt(diff, 1)}</td></tr>`;
     })
     .join("");
   const th = (l, tip) => `<th class="cell-center" title="${tip}">${l}</th>`;
@@ -426,10 +428,18 @@ function distributionSvg(rows, leagueAvg, nameOf) {
     out += `<line x1="${x(med)}" x2="${x(med)}" y1="${cy - 14}" y2="${cy + 14}" stroke="${r.color}" stroke-width="3"/>`;
     // Dots: spread vertically by a fixed pattern so games with near-equal points don't hide each other.
     const order = r.games.map((g, k) => ({ g, k })).sort((a, b) => a.g.points - b.g.points);
+    // Outliers share one spot in the break zone, so they stack evenly (with room for each value label)
+    // instead of using the 3-step pattern, which put their labels on top of each other.
+    const nOut = order.filter(({ g }) => g.points > hi).length;
+    let outSeen = 0;
     order.forEach(({ g }, n) => {
-      const dy = ((n % 3) - 1) * 7;
+      let dy = ((n % 3) - 1) * 7;
+      if (g.points > hi) {
+        dy = (outSeen - (nOut - 1) / 2) * (nOut > 3 ? 14 : 22);
+        outSeen += 1;
+      }
       out += `<circle cx="${x(g.points)}" cy="${cy + dy}" r="3.2" fill="${r.color}" stroke="var(--card)" stroke-width="1"><title>Wk ${g.week}${g.opp ? " vs " + escapeHtml(nameOf(g.opp)) : ""}: ${fmt(g.points, 1)}</title></circle>`;
-      if (g.points > hi) out += `<text x="${x(g.points)}" y="${cy + dy - 8}" text-anchor="middle" font-size="10" style="fill:var(--ink-700)">${fmt(g.points, 1)}</text>`;
+      if (g.points > hi) out += `<text x="${x(g.points)}" y="${cy + dy - 8}" text-anchor="middle" font-size="10" style="fill:var(--ink-700);stroke:var(--card);stroke-width:3px;paint-order:stroke">${fmt(g.points, 1)}</text>`;
     });
     out += `<path d="M${x(mean)} ${cy - 7} l6 7 l-6 7 l-6 -7 z" fill="var(--card)" stroke="${r.color}" stroke-width="1.8"><title>Mean ${fmt(mean, 1)} &middot; Median ${fmt(med, 1)} &middot; middle half ${fmt(q1, 1)}-${fmt(q3, 1)}</title></path>`;
   });

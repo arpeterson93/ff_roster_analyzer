@@ -119,7 +119,7 @@ def main() -> None:
                             break
                         off.first.click()
                     n_teams = page.locator("[data-compare-team].selected").count()
-                    title = f"{POS_NAME.get(pos, pos)}: fantasy points allowed by NFL defenses" + (f", {pos_label}" if pos_label else "")
+                    title = f"{POS_NAME.get(pos, pos)}: Fantasy points allowed by defense" + (f", {pos_label}" if pos_label else "")
                     prefix = (pos_label.lower().replace(" ", "-") + "_") if pos_label else ""
                     key = "Each dot is a game. Box = middle half of games, thick line = median, diamond = mean, dotted line = league average."
                     page.evaluate(
@@ -151,9 +151,23 @@ def main() -> None:
                           card.style.cssText = 'position:absolute;left:0;top:0;z-index:99999;width:max-content;min-width:760px;box-sizing:border-box;padding:18px 20px 16px;overflow:hidden;background:#ffffff;color:#1b1b18;font-family:system-ui,sans-serif';
                           card.innerHTML = '<div style="font:700 20px system-ui,sans-serif;margin-bottom:4px"></div><div style="font:13px system-ui,sans-serif;color:#55554f;margin-bottom:10px;max-width:760px"></div>';
                           card.children[0].textContent = title;
-                          card.children[1].textContent = 'Rank 1 = most points allowed. Factor = league average / what opponents score elsewhere. Adj = Avg x Factor. +/- = Avg minus what opponents normally score elsewhere. L3 = last 3 games.';
+                          card.children[1].textContent = 'Rank 1 = most points allowed. Adj = Avg adjusted for the strength of the offenses faced, and Adj Rk ranks it the same way. +/- = Avg minus what those opponents normally score elsewhere. L3 = last 3 games.';
                           const clone = table.cloneNode(true);
                           clone.querySelectorAll('tr').forEach(tr => { const c = tr.children[1]; if (c) c.remove(); tr.removeAttribute('class'); tr.removeAttribute('style'); tr.querySelectorAll('td,th').forEach(c2 => c2.removeAttribute('style')); });
+                          // Drop Factor (it only feeds Adj) and add a rank for Adj, 1 = most points allowed.
+                          const bodyRows = [...clone.querySelectorAll('tbody tr')];
+                          clone.querySelectorAll('tr').forEach(tr => { const c = tr.children[7]; if (c) c.remove(); });
+                          const adj = bodyRows.map(tr => parseFloat(tr.children[7].textContent));
+                          const order = adj.map((v, i) => [v, i]).sort((a, b) => b[0] - a[0]);
+                          const rank = new Array(adj.length);
+                          order.forEach(([, i], n) => { rank[i] = n + 1; });
+                          const headRow = clone.querySelector('thead tr');
+                          const th = document.createElement('th'); th.textContent = 'Adj Rk'; th.className = headRow.children[7].className;
+                          headRow.children[7].after(th);
+                          bodyRows.forEach((tr, i) => {
+                            const td = document.createElement('td'); td.textContent = rank[i]; td.className = tr.children[7].className;
+                            tr.children[7].after(td);
+                          });
                           clone.style.width = '100%';
                           card.appendChild(clone); document.body.appendChild(card);
                         }""",
