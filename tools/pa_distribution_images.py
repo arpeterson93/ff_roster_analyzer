@@ -151,7 +151,7 @@ def main() -> None:
                           card.style.cssText = 'position:absolute;left:0;top:0;z-index:99999;width:max-content;min-width:760px;box-sizing:border-box;padding:18px 20px 16px;overflow:hidden;background:#ffffff;color:#1b1b18;font-family:system-ui,sans-serif';
                           card.innerHTML = '<div style="font:700 20px system-ui,sans-serif;margin-bottom:4px"></div><div style="font:13px system-ui,sans-serif;color:#55554f;margin-bottom:10px;max-width:760px"></div>';
                           card.children[0].textContent = title;
-                          card.children[1].textContent = 'Ordered by median. Rank 1 = most points allowed. Opp Avg = what the offenses faced score in their other games. +/- = Avg minus Opp Avg, and +/- Rk ranks it (1 = most above). L3 = last 3 games.';
+                          card.children[1].textContent = 'Ordered by median. Rank 1 = most points allowed. Opp Avg = what the offenses faced score in their other games. +/- = Avg minus Opp Avg. L3 = last 3 games.';
                           const clone = table.cloneNode(true);
                           clone.querySelectorAll('tbody tr').forEach(tr => {
                             const opp = tr.children[1].textContent.split(':')[0].trim().replace(/^vs /, 'v ');
