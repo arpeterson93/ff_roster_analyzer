@@ -121,7 +121,7 @@ def main() -> None:
                     n_teams = page.locator("[data-compare-team].selected").count()
                     title = f"{POS_NAME.get(pos, pos)}: Fantasy points allowed by defense" + (f", {pos_label}" if pos_label else "")
                     prefix = (pos_label.lower().replace(" ", "-") + "_") if pos_label else ""
-                    key = "Each dot is a game. Box = middle half of games, thick line = median, diamond = mean, dotted line = league average."
+                    key = "Ordered by median. Each dot is a game. Box = middle half of games, thick line = median, diamond = mean, dotted line = league average."
                     page.evaluate(
                         """([title, key]) => {
                           document.getElementById('shot')?.remove();
@@ -140,8 +140,8 @@ def main() -> None:
                     page.mouse.move(0, 0)  # the last chip click leaves the pointer hovering something
                     page.locator("#shot").screenshot(path=str(dest))
                     print(f"{dest.name}: {n_teams} teams")
-                    # The sorted table under the chart, as its own card. The "Wk N matchup" column is
-                    # specific to the week the page was opened, so it is dropped from the image.
+                    # The sorted table under the chart, as its own card. The matchup column is folded into the
+                    # team cell as "PHI v BUF" / "PHI @ BUF" (this week's opponent, or BYE).
                     page.evaluate(
                         """(title) => {
                           document.getElementById('shot')?.remove();
@@ -151,22 +151,35 @@ def main() -> None:
                           card.style.cssText = 'position:absolute;left:0;top:0;z-index:99999;width:max-content;min-width:760px;box-sizing:border-box;padding:18px 20px 16px;overflow:hidden;background:#ffffff;color:#1b1b18;font-family:system-ui,sans-serif';
                           card.innerHTML = '<div style="font:700 20px system-ui,sans-serif;margin-bottom:4px"></div><div style="font:13px system-ui,sans-serif;color:#55554f;margin-bottom:10px;max-width:760px"></div>';
                           card.children[0].textContent = title;
-                          card.children[1].textContent = 'Rank 1 = most points allowed. Adj = Avg adjusted for the strength of the offenses faced, and Adj Rk ranks it the same way. +/- = Avg minus what those opponents normally score elsewhere. L3 = last 3 games.';
+                          card.children[1].textContent = 'Ordered by median. Rank 1 = most points allowed. Opp Avg = what the offenses faced score in their other games. +/- = Avg minus Opp Avg, and +/- Rk ranks it (1 = most above). L3 = last 3 games.';
                           const clone = table.cloneNode(true);
+                          clone.querySelectorAll('tbody tr').forEach(tr => {
+                            const opp = tr.children[1].textContent.split(':')[0].trim().replace(/^vs /, 'v ');
+                            const note = document.createElement('span');
+                            note.style.cssText = 'font-weight:400;color:#55554f;margin-left:6px';
+                            note.textContent = opp;
+                            tr.children[0].appendChild(note);
+                          });
                           clone.querySelectorAll('tr').forEach(tr => { const c = tr.children[1]; if (c) c.remove(); tr.removeAttribute('class'); tr.removeAttribute('style'); tr.querySelectorAll('td,th').forEach(c2 => c2.removeAttribute('style')); });
-                          // Drop Factor (it only feeds Adj) and add a rank for Adj, 1 = most points allowed.
+                          // Replace Factor / Adj / +/- with Opp Avg (the baseline +/- is measured against), +/-, and a
+                          // +/- rank (1 = most points allowed above that baseline). Values come from the rows' data
+                          // attributes so they are exact, not rebuilt from rounded cells.
                           const bodyRows = [...clone.querySelectorAll('tbody tr')];
-                          clone.querySelectorAll('tr').forEach(tr => { const c = tr.children[7]; if (c) c.remove(); });
-                          const adj = bodyRows.map(tr => parseFloat(tr.children[7].textContent));
-                          const order = adj.map((v, i) => [v, i]).sort((a, b) => b[0] - a[0]);
-                          const rank = new Array(adj.length);
+                          const diffs = bodyRows.map(tr => parseFloat(tr.dataset.diff));
+                          const order = diffs.map((v, i) => [v, i]).sort((a, b) => b[0] - a[0]);
+                          const rank = new Array(diffs.length);
                           order.forEach(([, i], n) => { rank[i] = n + 1; });
                           const headRow = clone.querySelector('thead tr');
-                          const th = document.createElement('th'); th.textContent = 'Adj Rk'; th.className = headRow.children[7].className;
-                          headRow.children[7].after(th);
+                          const cls = headRow.children[6].className;
+                          [7, 8, 9].forEach(() => { headRow.children[7].remove(); bodyRows.forEach(tr => tr.children[7].remove()); });
+                          ['Opp Avg', '+/-', '+/- Rk'].forEach(label => {
+                            const th = document.createElement('th'); th.textContent = label; th.className = cls; headRow.appendChild(th);
+                          });
                           bodyRows.forEach((tr, i) => {
-                            const td = document.createElement('td'); td.textContent = rank[i]; td.className = tr.children[7].className;
-                            tr.children[7].after(td);
+                            const o = parseFloat(tr.dataset.oppAvg), d = diffs[i];
+                            [Number.isNaN(o) ? '-' : o.toFixed(1), Number.isNaN(d) ? '-' : (d > 0 ? '+' : '') + d.toFixed(1), Number.isNaN(d) ? '-' : rank[i]].forEach(txt => {
+                              const td = document.createElement('td'); td.textContent = txt; td.className = cls; tr.appendChild(td);
+                            });
                           });
                           clone.style.width = '100%';
                           card.appendChild(clone); document.body.appendChild(card);

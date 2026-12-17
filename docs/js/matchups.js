@@ -368,7 +368,9 @@ function compareTableHtml(chosen, pos, data, mode) {
       const adj = factor !== null && st.avg !== null ? st.avg * factor : null;
       const diff = f && st.avg !== null ? st.avg - (f.opp_avg_excl ?? 0) : null;
       const c = (v, d = 1) => `<td class="cell-center">${v === null || v === undefined ? "-" : fmt(v, d)}</td>`;
-      return `<tr><td><strong style="color:${chartTeamColor(t, cardBg)}">${escapeHtml(teamCode(t))}</strong></td><td>${matchup}</td><td class="cell-center">${rankOf.get(t) ?? "-"}</td>${c(st.avg)}${c(st.med)}${c(st.l3)}${c(st.max)}${c(st.min)}${c(factor, 2)}${c(adj)}<td class="cell-center">${diff === null ? "-" : (diff > 0 ? "+" : "") + fmt(diff, 1)}</td></tr>`;
+      // Full-precision baseline and +/- for tools that restyle the table (e.g. tools/pa_distribution_images.py).
+      const oppAvgAttr = f && f.opp_avg_excl !== null && f.opp_avg_excl !== undefined ? f.opp_avg_excl : "";
+      return `<tr data-opp-avg="${oppAvgAttr}" data-diff="${diff === null ? "" : diff}"><td><strong style="color:${chartTeamColor(t, cardBg)}">${escapeHtml(teamCode(t))}</strong></td><td>${matchup}</td><td class="cell-center">${rankOf.get(t) ?? "-"}</td>${c(st.avg)}${c(st.med)}${c(st.l3)}${c(st.max)}${c(st.min)}${c(factor, 2)}${c(adj)}<td class="cell-center">${diff === null ? "-" : (diff > 0 ? "+" : "") + fmt(diff, 1)}</td></tr>`;
     })
     .join("");
   const th = (l, tip) => `<th class="cell-center" title="${tip}">${l}</th>`;
