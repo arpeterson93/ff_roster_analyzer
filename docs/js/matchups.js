@@ -398,9 +398,11 @@ function distributionSvg(rows, leagueAvg, nameOf) {
   const breakW = hasBreak ? 34 : 0;
   const plotR = W - right - breakW;
   const xOut = W - right - 10;
-  const x = (v) => (v > hi ? xOut : left + (v / hi) * (plotR - left));
+  // D/ST (and the occasional kicker or QB game) can score below zero: extend the axis down to the lowest game.
+  const lo = Math.min(0, Math.floor(pooled[0] / step) * step);
+  const x = (v) => (v > hi ? xOut : left + ((v - lo) / (hi - lo)) * (plotR - left));
   const ticks = [];
-  for (let v = 0; v <= hi + 1e-9; v += step) ticks.push(v);
+  for (let v = lo; v <= hi + 1e-9; v += step) ticks.push(v);
   let out = `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Distribution of points per game" style="display:block;max-width:${W * 1.4}px;font-size:11px">`;
   ticks.forEach((v) => {
     out += `<line x1="${x(v)}" x2="${x(v)}" y1="${top - 8}" y2="${H - axisH + 4}" style="stroke:var(--border)" stroke-width="1"/>`;
