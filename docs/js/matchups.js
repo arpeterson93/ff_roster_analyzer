@@ -828,7 +828,12 @@ export function renderMatchups(container, data) {
       const ink = cs.getPropertyValue("--ink-700").trim() || "#555";
       const grid = cs.getPropertyValue("--border").trim() || "#ddd";
       const leagueColor = cs.getPropertyValue("--ink-900").trim() || "#1b1b18";
-      const colorMap = assignTeamColors(chosen, cs.getPropertyValue("--card"));
+      // Weekly lines can sit on top of each other, so look-alike teams get primary/secondary combos. The
+      // distribution view gives every team its own row, so each keeps its primary color.
+      const cardBg = cs.getPropertyValue("--card");
+      const colorMap = cstyleSelect.value === "dist"
+        ? new Map(chosen.map((t) => [t, chartTeamColor(t, cardBg)]))
+        : assignTeamColors(chosen, cardBg);
       const chips = teams
         .map((t) => {
           const on = compareTeams.has(t);
