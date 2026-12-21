@@ -330,10 +330,48 @@ export function renderHistory(container, data, slug) {
     });
     return out;
   }
+  // Same-week scores head to head: how often each team outscored each other
+  // team, whoever they were actually scheduled against. Regular season only.
+  function outscoreAggregate() {
+    const out = {}; // team -> other -> {w, l, t}
+    scopedSeasons().forEach((s) => {
+      const teams = Object.entries(h.seasons[s].power.teams);
+      teams.forEach(([a, va]) => {
+        const row = (out[a] = out[a] || {});
+        teams.forEach(([b, vb]) => {
+          if (a === b) return;
+          va.pf.forEach((x, i) => {
+            const y = vb.pf[i];
+            if (x === null || y === null || y === undefined) return;
+            const c = (row[b] = row[b] || { w: 0, l: 0, t: 0 });
+            c[x > y ? "w" : x < y ? "l" : "t"] += 1;
+          });
+        });
+      });
+    });
+    return out;
+  }
+  function outscoreCard() {
+    const agg = outscoreAggregate();
+    const total = (t) => Object.values(agg[t]).reduce((o, c) => ({ w: o.w + c.w, l: o.l + c.l, t: o.t + c.t }), { w: 0, l: 0, t: 0 });
+    const share = (c) => (c.w + c.t / 2) / (c.w + c.l + c.t);
+    const teams = Object.keys(agg).filter((t) => Object.keys(agg[t]).length).sort((a, b) => share(total(b)) - share(total(a)));
+    if (!teams.length) return "";
+    const cell = (a, b) => {
+      if (a === b) return `<td class="muted">–</td>`;
+      const c = agg[a][b];
+      return c ? `<td ${heat(share(c), 0.2, 0.8)}>${rec(c.w, c.l, c.t)}</td>` : "<td>–</td>";
+    };
+    return `<div class="card"><h2>Weekly score vs each team – ${state.scope === ALL ? "all seasons" : state.scope}</h2>
+      <p class="muted small">How often the row team outscored the column team in the same week, whether or not they played each other. Regular season only. Total = the row team's record against everyone.</p>
+      <div class="table-wrap"><table><thead><tr><th>Team</th><th>Total</th><th>Win %</th>${teams.map((c) => `<th title="vs ${escapeHtml(c)}">${escapeHtml(c.split(" ")[0])}</th>`).join("")}</tr></thead><tbody>
+      ${teams.map((a) => { const c = total(a); return `<tr${rowClass(a)}><td>${mgrLabel(a)}</td><td>${rec(c.w, c.l, c.t)}</td><td ${heat(share(c), 0.2, 0.8)}>${pct(share(c))}</td>${teams.map((b) => cell(a, b)).join("")}</tr>`; }).join("")}
+      </tbody></table></div></div>`;
+  }
   function viewSched() {
     const agg = schedAggregate();
     const teams = Object.keys(agg).sort((a, b) => agg[b].luck - agg[a].luck);
-    if (!teams.length) return `<div class="card"><h2>Schedules</h2><p class="muted">No opponent data for this scope.</p></div>`;
+    if (!teams.length) return `<div class="card"><h2>Schedules</h2><p class="muted">No opponent data for this scope.</p></div>${outscoreCard()}`;
     const cols = teams;
     const cellHtml = (t, x) => {
       const c = agg[t].cells[x];
@@ -346,6 +384,7 @@ export function renderHistory(container, data, slug) {
       <div class="table-wrap"><table><thead><tr><th>Team</th><th>Actual</th><th>Best</th><th>Worst</th><th>Avg</th><th>Luck</th>${cols.map((c) => `<th title="${escapeHtml(c)}'s schedule">${escapeHtml(c.split(" ")[0])}</th>`).join("")}</tr></thead><tbody>
       ${teams.map((t) => `<tr${rowClass(t)}><td>${mgrLabel(t)}</td><td>${fmt(agg[t].actual, 1)}</td><td>${fmt(agg[t].best, 1)}</td><td>${fmt(agg[t].worst, 1)}</td><td>${fmt(agg[t].avg, 1)}</td><td ${heat(agg[t].luck / agg[t].seasons, -2, 2)}>${agg[t].luck > 0 ? "+" : ""}${fmt(agg[t].luck, 1)}</td>${cols.map((x) => cellHtml(t, x)).join("")}</tr>`).join("")}
       </tbody></table></div></div>
+      ${outscoreCard()}
       <div class="card"><h2>Schedule luck (wins above/below average schedule)</h2>${chartBox("hc-sched", 300)}</div>`;
   }
   function afterSched() {
