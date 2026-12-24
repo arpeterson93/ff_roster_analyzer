@@ -62,12 +62,17 @@ Which NFL defenses are the best and worst matchups for **QB / RB / WR / TE / K /
 - **Your own ESPN league**: set `SCORING_SOURCE` to `my ESPN league` and paste its numeric ID (the number in your league's URL). It must be a *public/viewable* league; private leagues can't be read without logging in, and this notebook never asks for your login.
 
 Then use `SCORING_OVERRIDES` (next cell) to change anything.
+
+**Where do I find my ESPN IDs?** Open your league on fantasy.espn.com and look at the address bar:
+- **League ID**: `fantasy.espn.com/football/league?leagueId=`**`123456`** (the number after `leagueId=`).
+- **Team ID** (your team's number): click your team, and the address reads `.../football/team?leagueId=123456&teamId=`**`4`**. Not sure? Leave it as 0 and run the cell: it lists every team in the league with its number.
+- The league has to be **viewable to the public** (commissioner: League Settings). If ESPN says it's private, paste your players instead.
 """),
     code('''
 #@title 2. Settings
 SEASON = 2026 #@param {type:"integer"}
 SCORING_SOURCE = "ESPN default - half PPR" #@param ["ESPN default - standard", "ESPN default - half PPR", "ESPN default - full PPR", "my ESPN league"]
-LEAGUE_ID = 0 #@param {type:"integer"}
+LEAGUE_ID = 0 #@param {type:"integer"}  # the number after leagueId= in your ESPN league address
 POSITIONS_TO_SHOW = "QB,RB,WR,TE,K,DST,ALL" #@param {type:"string"}
 LAST_N_GAMES = 3 #@param {type:"integer"}
 COMPLETED_WEEKS_ONLY = True #@param {type:"boolean"}
@@ -133,6 +138,11 @@ Two ways to give it your players (or use both):
 **View**: *defense: points allowed* looks at the defense each of your players faces (the usual start/sit question). *offense: points scored* looks at your players' own teams instead.
 
 You can also add teams by hand with `EXTRA_TEAMS` (for example `SF, DET`), with or without any players listed.
+
+**Where do I find my ESPN IDs?** Open your league on fantasy.espn.com and look at the address bar:
+- **League ID**: `fantasy.espn.com/football/league?leagueId=`**`123456`** (the number after `leagueId=`).
+- **Team ID** (your team's number): click your team, and the address reads `.../football/team?leagueId=123456&teamId=`**`4`**. Not sure? Leave it as 0 and run the cell: it lists every team in the league with its number.
+- The league has to be **viewable to the public** (commissioner: League Settings). If ESPN says it's private, paste your players instead.
 """),
     code('''
 MY_PLAYERS = """
@@ -148,8 +158,8 @@ MY_PLAYERS = """
 #@title 5. Your players this week
 VIEW = "defense: points allowed" #@param ["defense: points allowed", "offense: points scored"]
 ROSTER_SOURCE = "paste my players above" #@param ["paste my players above", "also read my public ESPN league"]
-ROSTER_LEAGUE_ID = 0 #@param {type:"integer"}
-ROSTER_TEAM_ID = 0 #@param {type:"integer"}
+ROSTER_LEAGUE_ID = 0 #@param {type:"integer"}  # the number after leagueId= in your ESPN league address
+ROSTER_TEAM_ID = 0 #@param {type:"integer"}  # the number after teamId= when you open your team; 0 = list the teams
 EXTRA_TEAMS = "" #@param {type:"string"}
 
 mode = "offense" if VIEW.startswith("offense") else "defense"
@@ -175,37 +185,41 @@ elif not extra:
     print("No players or teams given: the next steps will show all teams.")
 ''', form=True),
     md("""
-## 6. Compare table
-For each position: the teams from step 5 side by side. *Game* is this week's opponent (with your players in it), *Rank* is by average points, *L3* the last-3 average, and *+/-* corrects for who they played. Green = softer matchup. Turn on `SHOW_WEEKLY_GRID` to also see every week for each of those teams.
-"""),
-    code('''
-#@title 6. Compare table
-SHOW_WEEKLY_GRID = False #@param {type:"boolean"}
-for pos in positions:
-    tl = focus.get(pos) or (all_teams(weekly, pos, mode) if not focus else None)
-    if not tl:
-        continue
-    display(HTML(compare_table_html(weekly, sched, pos, tl, mode, week, mine_rows or None, last or 3)))
-    if SHOW_WEEKLY_GRID:
-        display(HTML(weekly_grid_html(weekly, pos, mode, tl)))
-''', form=True),
-    md("""
-## 7. Distribution chart (interactive)
+## 6. Distribution chart (interactive), with the numbers beneath
 One row per team on a shared points axis: a dot per game, the box is the middle half of games, the thick tick the median, the diamond the mean, the thin line min to max, and the dotted line the league average. Every game is the **opposing team's logo**, placed at the points scored; logos with nearby scores stack above and below so none are hidden, so busy rows are taller. The small **star** marks each team's most recent game. On the right, **Last** is the opponent in the starred game and **Next** this week's opponent. Hover any logo for the week and score.
+
+**Under each chart** (when you listed players or teams in step 5) is the compare table: this week's game for each team **with your players in it**, then rank, average, median, last-3 average, best and worst game, what those opponents usually produce (*Opp avg*), and *+/-*, which corrects for who they played. Green = softer matchup. It's skipped when the chart shows all 32 teams.
 
 **How many logos?** Pick it with `LOGOS`: *every game* (the default, taller rows) or *best and worst game only* (the compact look: plain dots, with a logo only on each team's highest and lowest game).
 
 Turn on `ALL_TEAMS` to chart all 32 teams instead of just your teams (it's a tall chart).
 """),
     code('''
-#@title 7. Distribution chart
+#@title 6. Distribution chart and compare table
 LOGOS = "every game" #@param ["every game", "best and worst game only"]
 ALL_TEAMS = False #@param {type:"boolean"}
+SHOW_TABLE = True #@param {type:"boolean"}
 for pos in positions:
     tl = all_teams(weekly, pos, mode) if (ALL_TEAMS or not focus) else focus.get(pos)
     if not tl:
         continue
     distribution_figure(weekly, sched, pos, tl, mode, week, logo_dots=LOGOS.startswith("every")).show()
+    if SHOW_TABLE and focus and not ALL_TEAMS:
+        display(HTML(compare_table_html(weekly, sched, pos, tl, mode, week, mine_rows or None, last or 3)))
+''', form=True),
+    md("""
+## 7. Every week, team by team
+The weekly grid: each team's points in every week of the season with the opponent's logo, shaded green (more points) to red (fewer). It shows the teams from step 5, or all 32 if you didn't list any.
+"""),
+    code('''
+#@title 7. Weekly grid
+SHOW_WEEKLY_GRID = True #@param {type:"boolean"}
+if SHOW_WEEKLY_GRID:
+    for pos in positions:
+        tl = focus.get(pos) if focus else None
+        if focus and not tl:
+            continue
+        display(HTML(weekly_grid_html(weekly, pos, mode, tl)))
 ''', form=True),
     md("""
 ## 8. Zoom in on a few teams (interactive)

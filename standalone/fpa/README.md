@@ -38,13 +38,15 @@ python fpa_by_position.py
 | `--logos all` / `extremes` | Distribution chart: a logo on every game (default), or only on each team's best and worst game (more compact) |
 | `--views-html views.html` | Write the interactive page (needs `pip install plotly`) |
 
+**Finding your ESPN IDs:** open your league on fantasy.espn.com. The league ID is the number after `leagueId=` in the address (`.../football/league?leagueId=123456`). The team ID is the number after `teamId=` once you click your team (`.../football/team?leagueId=123456&teamId=4`); `--roster-team 0` lists every team with its number. The league has to be viewable to the public.
+
 ## Interactive views (new)
 
 `--views-html` (and steps 5-8 of the Colab notebook) build a page from the same data:
 
 - **Your players this week**: each player, who they play, and how soft that defense is at the position (average allowed, +/-, ranks).
-- **Compare table**: the relevant teams side by side: this week's matchup (with your players in it), rank, average, median, last 3, high, low, +/-.
 - **Distribution chart**: one row per team; every game is the opponent's logo at the points scored (nearby scores stack, so busy rows are taller), with a box (middle half), median, mean and min-max. A small star marks each team's latest game; the **Last** and **Next** columns show the opponent in the starred game and this week's opponent. Hover for week, opponent and score. (`logo_dots=False` gives plain dots with logos only on the best and worst game.)
+- **Compare table** (right under each distribution chart when you listed players or teams, like the site): the relevant teams side by side: this week's matchup (with your players in it), rank, average, median, last 3, high, low, what their opponents usually produce, +/-.
 - **Zoom**: one panel per team (up to five) with the opponent's logo on every game, against what that opponent normally produces. A faded logo marks the upcoming opponent.
 - With no players listed, the page shows every team.
 

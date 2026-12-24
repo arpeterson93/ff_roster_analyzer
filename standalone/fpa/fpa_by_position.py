@@ -63,6 +63,12 @@ OFFENSE_POSITIONS = ["QB", "RB", "WR", "TE", "K"]
 # QB + RB + WR + TE + K (D/ST is excluded - it is rated from the other side).
 POSITIONS = OFFENSE_POSITIONS + ["DST", "ALL"]
 
+# Where to find the numbers ESPN asks for (shown in error messages; the notebook repeats it next to the inputs).
+ESPN_ID_HELP = ("Your league ID is in the address bar when you open your league on fantasy.espn.com: "
+                "...football/league?leagueId=123456 (the number after leagueId=). Your team ID is in the address when you click "
+                "your team: ...football/team?leagueId=123456&teamId=4 (the number after teamId=). The league must be viewable to the "
+                "public (commissioner: League Settings, 'viewable to public').")
+
 # ESPN statId -> (abbr, label); adapted from the espn_api package's table.
 ESPN_STAT_MAP = {
     0: ('PA', 'Each Pass Attempted'),
@@ -539,7 +545,7 @@ def fetch_league_items(league_id: int, season: int) -> list[dict]:
             raise SystemExit(f"League {league_id} is private - ESPN only shares its settings with logged-in members. "
                              "Use --ppr / --set instead, or make the league viewable.")
         if exc.code == 404:
-            raise SystemExit(f"League {league_id} was not found for {season}.")
+            raise SystemExit(f"League {league_id} was not found for {season}. " + ESPN_ID_HELP)
         raise SystemExit(f"ESPN returned HTTP {exc.code} for league {league_id}.")
     items = []
     for it in data["settings"]["scoringSettings"]["scoringItems"]:
@@ -1251,8 +1257,8 @@ def fetch_espn_roster(league_id: int, season: int, team_id: int | None = None) -
     except urllib.error.HTTPError as exc:
         if exc.code == 401:
             raise SystemExit(f"League {league_id} is private - ESPN only shows rosters to logged-in members, and this never asks for "
-                             "your login. Paste your players instead (MY_PLAYERS / --my-players).")
-        raise SystemExit(f"ESPN returned HTTP {exc.code} for league {league_id}.")
+                             "your login. Paste your players instead (MY_PLAYERS / --my-players).\n" + ESPN_ID_HELP)
+        raise SystemExit(f"ESPN returned HTTP {exc.code} for league {league_id}. Check the league ID. " + ESPN_ID_HELP)
     teams = data.get("teams", [])
 
     def tname(t):
@@ -1260,7 +1266,7 @@ def fetch_espn_roster(league_id: int, season: int, team_id: int | None = None) -
 
     if team_id is None:
         listing = "\n".join(f"  {t['id']}: {tname(t)}" for t in teams)
-        raise SystemExit(f"Which team is yours? Set the team id to one of:\n{listing}")
+        raise SystemExit(f"Which team is yours? Set the team id to one of:\n{listing}\n(It is also the number after teamId= in the address when you open your team on fantasy.espn.com.)")
     mine = next((t for t in teams if t["id"] == int(team_id)), None)
     if mine is None:
         raise SystemExit(f"League {league_id} has no team id {team_id}.")
@@ -1648,15 +1654,17 @@ def compare_table_html(weekly: pl.DataFrame, sched: pl.DataFrame, pos: str, team
         match = f"{'vs' if home else '@'} {_logo_img(opp)}{opp}{who}" if opp else "BYE"
         l_n = pts[-last:]
         d = st["diff"]
+        exps = [g["exp"] for g in gs if g["exp"] is not None]
+        opp_avg = f"{sum(exps) / len(exps):.1f}" if exps else "-"
         body.append(
             f"<tr><td class='team'>{_logo_img(t)}<b style='color:{team_line_color(t)}'>{t}</b></td><td>{match}</td><td>{st.get('rank', '-')}</td>"
             f"<td{_heat(st['avg'], min(avgs), max(avgs))}>{st['avg']:.1f}</td><td>{statistics.median(pts):.1f}</td><td>{sum(l_n) / len(l_n):.1f}</td>"
-            f"<td>{max(pts):.1f}</td><td>{min(pts):.1f}</td>"
+            f"<td>{max(pts):.1f}</td><td>{min(pts):.1f}</td><td>{opp_avg}</td>"
             f"<td{_heat(d, min(diffs), max(diffs), center=0.0) if (d is not None and diffs) else ''}>{'-' if d is None else f'{d:+.1f}'}</td><td>{st.get('diff_rank', '-')}</td></tr>"
         )
     who_col = "Defense" if mode == "defense" and pos != "DST" else "Offense" if mode == "defense" else "Team"
     head = (f"<tr><th>{who_col}</th><th>Wk {week} game</th><th title='1 = most points'>Rank</th><th>Avg</th><th>Med</th><th>L{last}</th>"
-            "<th>High</th><th>Low</th><th title='Average of (points - what that opponent usually does)'>+/-</th><th title='1 = highest +/-'>+/- Rk</th></tr>")
+            "<th>High</th><th>Low</th><th title='What the opponents this team faced normally produce at the position, in their other games'>Opp avg</th><th title='Average of (points - what that opponent usually does)'>+/-</th><th title='1 = highest +/-'>+/- Rk</th></tr>")
     return _HTML_CSS + (f'<div class="fpa-wrap"><h3>{mode_label(mode, pos)}</h3><table class="fpa-table"><thead>{head}</thead>'
                         f'<tbody>{"".join(body)}</tbody></table></div>')
 
@@ -1706,8 +1714,9 @@ def views_document(weekly, sched, positions, mine_rows, focus, mode, week, zoom_
         teams = focus.get(pos) if focus else all_teams(weekly, pos, mode)
         if not teams:
             continue
-        parts.append(compare_table_html(weekly, sched, pos, teams, mode, week, mine_rows or None))
         parts.append(fig_html(distribution_figure(weekly, sched, pos, teams, mode, week, logo_dots=logo_dots)))
+        if focus:  # like the site: the numbers (and your players) sit right under the chart; skipped for all 32 teams
+            parts.append(compare_table_html(weekly, sched, pos, teams, mode, week, mine_rows or None))
         if focus and len(teams) <= 5:
             parts.append(fig_html(zoom_figure(weekly, sched, pos, teams, mode, week)))
     if zoom_spec:
@@ -1731,7 +1740,7 @@ def main() -> int:
     ap.add_argument("--season", type=int, default=default_season())
     ap.add_argument("--ppr", type=float, default=0.5, choices=[0.0, 0.5, 1.0],
                     help="ESPN default template: 0 (standard), 0.5 (half PPR, default) or 1 (full PPR)")
-    ap.add_argument("--league-id", type=int, help="use this PUBLIC ESPN league's exact scoring (overrides --ppr)")
+    ap.add_argument("--league-id", type=int, help="use this PUBLIC ESPN league's exact scoring (overrides --ppr); the number after leagueId= in your league's fantasy.espn.com address")
     ap.add_argument("--set", action="append", default=[], metavar="ITEM=POINTS",
                     help="override a scoring item by ESPN abbreviation, e.g. --set PY=0.05 --set REC=1 (repeatable)")
     ap.add_argument("--positions", default=",".join(POSITIONS), help=f"comma list from {','.join(POSITIONS)}")
@@ -1747,7 +1756,7 @@ def main() -> int:
     ap.add_argument("--my-players", metavar="NAMES", help="your players, separated by commas or semicolons (a defense is e.g. 'Eagles D/ST'); "
                     "narrows the views to the teams they face this week")
     ap.add_argument("--players-file", metavar="FILE", help="text file with your players, one per line")
-    ap.add_argument("--roster-team", type=int, metavar="ID", help="read your players from this team id of the PUBLIC --league-id (omit the id to list teams: use 0)")
+    ap.add_argument("--roster-team", type=int, metavar="ID", help="read your players from this team id of the PUBLIC --league-id: the number after teamId= in your team's fantasy.espn.com address (use 0 to list the teams)")
     ap.add_argument("--view", choices=["defense", "offense"], default="defense",
                     help="views from the defense side (points allowed to the opposing players, default) or the offense side (points your players' team scores)")
     ap.add_argument("--focus", metavar="TEAMS", help="extra teams to add to every position's views, e.g. SF,DET")
