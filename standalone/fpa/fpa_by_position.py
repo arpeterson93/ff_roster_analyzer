@@ -12,6 +12,8 @@ worst matchups for QB / RB / WR / TE / K / D/ST, from real nflverse stats.
     python fpa_by_position.py --last 4 --out results  # last-4 average, plus CSVs in ./results
     python fpa_by_position.py --html report.html      # also builds the schedule-strength tables
     python fpa_by_position.py --html r.html --playoff-weeks 15-17   # your fantasy playoff weeks
+    python fpa_by_position.py --my-players "Josh Allen; Eagles D/ST" --views-html views.html   # interactive page for YOUR start/sit
+    python fpa_by_position.py --views-html views.html --zoom DET,SF:WR   # zoomed chart, logo on every game (needs plotly)
 
 No accounts, logins or API keys. Data: nflverse (https://github.com/nflverse),
 downloaded automatically on first run and cached by nflreadpy.
@@ -43,7 +45,10 @@ How the numbers work
 from __future__ import annotations
 
 import argparse
+import io
 import json
+import re
+import statistics
 import sys
 import urllib.error
 import urllib.request
@@ -51,8 +56,6 @@ from datetime import date
 from pathlib import Path
 
 import nflreadpy as nfl
-
-from ingest import nfl_data as nd
 import polars as pl
 
 OFFENSE_POSITIONS = ["QB", "RB", "WR", "TE", "K"]
@@ -300,8 +303,7 @@ ESPN_STAT_MAP = {
 }
 
 # ---------------------------------------------------------------------------
-# Stat -> nflverse column expressions (adapted from ff_roster_analyzer's
-# engine/scoring.py). Player expressions read one nflverse weekly player row;
+# Stat -> nflverse column expressions. Player expressions read one nflverse weekly player row;
 # D/ST expressions read a context with that defense's team_stats row plus
 # the points / yards it allowed in the game.
 # ---------------------------------------------------------------------------
@@ -598,6 +600,21 @@ def describe_scoring(items: list[dict]) -> list[str]:
 # ---------------------------------------------------------------------------
 # Data + tables
 # ---------------------------------------------------------------------------
+_SCHEDULES_CSV_URL = "https://github.com/nflverse/nflverse-data/releases/download/schedules/games.csv"
+
+
+def load_schedules(season: int) -> pl.DataFrame:
+    """nfl.load_schedules, with a CSV fallback: nflverse dropped schedules/games.parquet from its release
+    (only games.csv remains), so nflreadpy 0.1.5 fails with a 404. The CSV has the same columns."""
+    try:
+        return nfl.load_schedules([season])
+    except Exception:
+        req = urllib.request.Request(_SCHEDULES_CSV_URL, headers={"User-Agent": "Mozilla/5.0"})
+        with urllib.request.urlopen(req, timeout=60) as resp:
+            df = pl.read_csv(io.BytesIO(resp.read()), null_values=["NA"], infer_schema_length=10000)
+        return df.filter(pl.col("season") == season)
+
+
 def load_frames(season: int, completed_only: bool = True):
     """(player stats, team stats, schedule) for the regular season. With
     completed_only (the default), stats from a week that isn't fully over yet - some
@@ -607,7 +624,7 @@ def load_frames(season: int, completed_only: bool = True):
     schedule-strength tables need the future weeks."""
     players = nfl.load_player_stats([season]).filter(pl.col("season_type") == "REG")
     teams = nfl.load_team_stats([season]).filter(pl.col("season_type") == "REG")
-    sched = nd.load_schedules([season]).filter(pl.col("game_type") == "REG")
+    sched = load_schedules(season).filter(pl.col("game_type") == "REG")
     if completed_only:
         done = completed_week(sched)
         in_progress = sorted({w for w in players["week"].unique().to_list() if w > done})
@@ -1093,6 +1110,609 @@ def plot_offense_position(weekly: pl.DataFrame, team: str, pos: str, path: str |
     return fig
 
 
+# ---------------------------------------------------------------------------
+# Your players -> the teams that matter this week; logos; interactive views
+# ---------------------------------------------------------------------------
+_TEAM_INFO: dict[str, dict] | None = None
+
+
+def team_info() -> dict[str, dict]:
+    """nflverse teams table keyed by abbreviation: name, nickname, colors, ESPN logo URL."""
+    global _TEAM_INFO
+    if _TEAM_INFO is None:
+        try:
+            _TEAM_INFO = {r["team_abbr"]: r for r in nfl.load_teams().iter_rows(named=True)}
+        except Exception:
+            _TEAM_INFO = {}
+    return _TEAM_INFO
+
+
+def logo_url(team: str) -> str:
+    row = team_info().get(team)
+    if row and row.get("team_logo_espn"):
+        return row["team_logo_espn"]
+    return f"https://a.espncdn.com/i/teamlogos/nfl/500/{'lar' if team == 'LA' else team.lower()}.png"
+
+
+def upcoming_week(sched: pl.DataFrame) -> int | None:
+    """First week that still has a game to play (None once the regular season is over)."""
+    for wk in sorted(sched["week"].unique().to_list()):
+        games = sched.filter(pl.col("week") == wk)
+        if not games.filter(pl.col("home_score").is_null() | pl.col("away_score").is_null()).is_empty():
+            return wk
+    return None
+
+
+def matchups_for_week(sched: pl.DataFrame, week: int | None) -> dict[str, tuple[str, bool]]:
+    """team -> (opponent, plays at home) for one week. A team on a bye is absent."""
+    out: dict[str, tuple[str, bool]] = {}
+    if week is None:
+        return out
+    for g in sched.filter(pl.col("week") == week).iter_rows(named=True):
+        out[g["home_team"]] = (g["away_team"], True)
+        out[g["away_team"]] = (g["home_team"], False)
+    return out
+
+
+# ---- Reading your player list ---------------------------------------------
+_NAME_SUFFIX = re.compile(r"\b(jr|sr|ii|iii|iv|v)\b")
+
+
+def _norm_name(s: str) -> str:
+    s = s.lower().replace(".", "").replace("'", "").replace("’", "").replace("-", " ")
+    s = _NAME_SUFFIX.sub(" ", s)
+    return " ".join(s.split())
+
+
+def parse_player_list(text: str) -> list[str]:
+    """Names from a pasted block: one per line (or separated by ; or commas). Bullets, numbers, and
+    trailing notes like "(KC - WR)" or "- WR" are dropped."""
+    text = text or ""
+    parts = re.split(r"[\n;]+", text)
+    if len([p for p in parts if p.strip()]) <= 1 and "," in text:
+        parts = text.split(",")
+    names = []
+    for p in parts:
+        p = re.sub(r"\(.*?\)|\[.*?\]", " ", p)
+        p = re.sub(r"^\s*(?:[-*•]|\d+[.)])\s*", "", p)
+        p = re.sub(r"\s+[-–|]\s+(QB|RB|WR|TE|K|DST|D/ST|FLEX).*$", "", p.strip(), flags=re.I)
+        p = p.strip()
+        if p:
+            names.append(p)
+    return names
+
+
+def _dst_team(name: str) -> str | None:
+    """"49ers D/ST", "SF DST", "San Francisco defense" -> "SF"; None when `name` isn't a defense."""
+    m = re.match(r"^(.*?)\s*[\s(-]*(?:d\s*/?\s*st|defense|def)\)?$", name.strip(), flags=re.I)
+    if not m or not m.group(1).strip():
+        return None
+    key = _norm_name(m.group(1))
+    for abbr, row in team_info().items():
+        if key in {_norm_name(abbr), _norm_name(row["team_nick"]), _norm_name(row["team_name"])}:
+            return abbr
+        if key == _norm_name(row["team_name"].rsplit(" ", 1)[0]):  # city / state only
+            return abbr
+    if key == "washington":
+        return "WAS"
+    return None
+
+
+def match_players(names: list[str], season: int) -> tuple[list[dict], list[str]]:
+    """-> (matched, problems). matched: {"name", "position", "team"} per recognised player (a defense is
+    {"name": "SF D/ST", "position": "DST", "team": "SF"}); problems: plain-English notes on names that
+    could not be matched, with suggestions. Players on the active rosters at QB/RB/WR/TE/K only."""
+    import difflib
+
+    ros = nfl.load_rosters([season]).filter(pl.col("position").is_in(OFFENSE_POSITIONS) & pl.col("team").is_not_null())
+    by_norm: dict[str, list[dict]] = {}
+    for r in ros.iter_rows(named=True):
+        by_norm.setdefault(_norm_name(r["full_name"]), []).append(r)
+    matched, problems = [], []
+    for raw in names:
+        abbr = _dst_team(raw)
+        if abbr:
+            matched.append({"name": f"{abbr} D/ST", "position": "DST", "team": abbr})
+            continue
+        key = _norm_name(raw)
+        cands = by_norm.get(key)
+        note = ""
+        if not cands:
+            close = difflib.get_close_matches(key, list(by_norm), n=3, cutoff=0.8)
+            if len(close) == 1 or (close and difflib.SequenceMatcher(None, key, close[0]).ratio() >= 0.93):
+                cands, note = by_norm[close[0]], f" (read as {by_norm[close[0]][0]['full_name']})"
+            else:
+                hint = ", ".join(by_norm[c][0]["full_name"] for c in close)
+                problems.append(f"'{raw}' not found" + (f" - did you mean {hint}?" if hint else " on any roster (check the spelling)."))
+                continue
+        active = [c for c in cands if c["status"] == "ACT"] or cands
+        if len({(c["team"], c["position"]) for c in active}) > 1:
+            who = "; ".join(f"{c['full_name']} ({c['position']}, {c['team']})" for c in active)
+            problems.append(f"'{raw}' matches more than one player: {who}. Add the position or team, e.g. '{raw} - {active[0]['position']}'.")
+            continue
+        c = active[0]
+        if any(m["name"] == c["full_name"] and m["position"] == c["position"] for m in matched):
+            continue  # listed twice
+        matched.append({"name": c["full_name"], "position": c["position"], "team": c["team"]})
+        if note:
+            problems.append(f"'{raw}'{note}")
+    return matched, problems
+
+
+def fetch_espn_roster(league_id: int, season: int, team_id: int | None = None) -> tuple[list[str], str]:
+    """Player names on one team of a PUBLIC ESPN league -> (names, team name). With no team_id it stops
+    and lists the league's team ids. Private leagues need login cookies, which this never asks for."""
+    url = (f"https://lm-api-reads.fantasy.espn.com/apis/v3/games/ffl/seasons/{season}"
+           f"/segments/0/leagues/{league_id}?view=mRoster&view=mTeam")
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            data = json.load(resp)
+    except urllib.error.HTTPError as exc:
+        if exc.code == 401:
+            raise SystemExit(f"League {league_id} is private - ESPN only shows rosters to logged-in members, and this never asks for "
+                             "your login. Paste your players instead (MY_PLAYERS / --my-players).")
+        raise SystemExit(f"ESPN returned HTTP {exc.code} for league {league_id}.")
+    teams = data.get("teams", [])
+
+    def tname(t):
+        return t.get("name") or f"{t.get('location', '')} {t.get('nickname', '')}".strip() or f"Team {t['id']}"
+
+    if team_id is None:
+        listing = "\n".join(f"  {t['id']}: {tname(t)}" for t in teams)
+        raise SystemExit(f"Which team is yours? Set the team id to one of:\n{listing}")
+    mine = next((t for t in teams if t["id"] == int(team_id)), None)
+    if mine is None:
+        raise SystemExit(f"League {league_id} has no team id {team_id}.")
+    names = [e["playerPoolEntry"]["player"]["fullName"] for e in mine.get("roster", {}).get("entries", [])]
+    return names, tname(mine)
+
+
+# ---- What each of your players faces this week -----------------------------
+def my_matchups(mine: list[dict], sched: pl.DataFrame, week: int | None, mode: str = "defense") -> list[dict]:
+    """One row per player: who they play in `week`, and the team to look at in the PA views - the
+    defense they face (mode "defense") or their own offense (mode "offense"). `rated` is None on a bye."""
+    games = matchups_for_week(sched, week)
+    out = []
+    for p in mine:
+        opp, home = games.get(p["team"], (None, None))
+        out.append({**p, "opponent": opp, "home": home, "rated": None if opp is None else (opp if mode == "defense" else p["team"])})
+    return out
+
+
+def focus_teams(rows: list[dict], extra: list[str] | None = None, positions: list[str] | None = None) -> dict[str, list[str]]:
+    """position -> the teams worth looking at for your players (in roster order), plus `extra` teams added
+    to every position. With no players at all, `extra` alone is used for every position in `positions`."""
+    out: dict[str, list[str]] = {}
+    for r in rows:
+        if r["rated"] and r["rated"] not in out.setdefault(r["position"], []):
+            out[r["position"]].append(r["rated"])
+    if not rows and extra:
+        out = {p: [] for p in (positions or POSITIONS)}
+    for pos in out:
+        for t in extra or []:
+            if t not in out[pos]:
+                out[pos].append(t)
+    return out
+
+
+def all_teams(weekly: pl.DataFrame, pos: str, mode: str = "defense") -> list[str]:
+    """Every team that has games at the position in this view."""
+    return sorted(weekly.filter(pl.col("position") == pos)["team" if mode == "defense" else "opponent"].unique().to_list())
+
+
+# ---- Per-team game lists ----------------------------------------------------
+def team_games(weekly: pl.DataFrame, team: str, pos: str, mode: str = "defense") -> list[dict]:
+    """The team's games at a position, oldest first: week, opponent, points, and `exp` - what that opponent
+    usually produces (defense view: the offense's average elsewhere; offense view: the defense's average
+    allowed elsewhere)."""
+    if mode == "defense":
+        g = weekly.filter((pl.col("team") == team) & (pl.col("position") == pos)).sort("week")
+        return [{"week": r["week"], "opp": r["opponent"], "points": r["points"], "exp": r["opp_avg"]} for r in g.iter_rows(named=True)]
+    g = weekly.filter((pl.col("opponent") == team) & (pl.col("position") == pos)).sort("week")
+    return [{"week": r["week"], "opp": r["team"], "points": r["points"], "exp": r["team_avg"]} for r in g.iter_rows(named=True)]
+
+
+def expected_vs(weekly: pl.DataFrame, opp: str, pos: str, mode: str = "defense") -> float | None:
+    """What the upcoming opponent normally produces: defense view - the offense's average points at the
+    position; offense view - the defense's average points allowed."""
+    col = "opponent" if mode == "defense" else "team"
+    g = weekly.filter((pl.col(col) == opp) & (pl.col("position") == pos))
+    return g["points"].mean() if g.height else None
+
+
+def _quant(sorted_vals: list[float], q: float) -> float:
+    pos = (len(sorted_vals) - 1) * q
+    lo = int(pos)
+    hi = min(lo + 1, len(sorted_vals) - 1)
+    return sorted_vals[lo] + (sorted_vals[hi] - sorted_vals[lo]) * (pos - lo)
+
+
+def _rgba(hex_color: str, alpha: float) -> str:
+    h = hex_color.lstrip("#")
+    return f"rgba({int(h[0:2], 16)},{int(h[2:4], 16)},{int(h[4:6], 16)},{alpha})"
+
+
+def mode_label(mode: str, pos: str) -> str:
+    if mode == "defense":
+        return f"{pos}: fantasy points allowed by defense" if pos != "DST" else "D/ST: D/ST points scored against each offense"
+    return f"{pos}: fantasy points scored by offense" if pos != "DST" else "D/ST: D/ST points scored by each defense"
+
+
+# ---- Interactive chart 1: the distribution (one row per team) ---------------
+def distribution_figure(weekly: pl.DataFrame, sched: pl.DataFrame, pos: str, teams: list[str], mode: str = "defense",
+                        week: int | None = None, title: str | None = None, width: int = 1000, logo_dots: bool = True):
+    """One row per team on a shared points axis: every game is the opposing team's logo (logo_dots=False: plain dots,
+    with logos only on the best and worst game), the box = middle half of games, thick tick = median, diamond = mean,
+    thin line = min to max, dotted line = league average. A small star marks each team's most recent game. At the
+    right: the opponent of the starred game ("Last") and of this week's game ("Next"). Rows grow taller so logos with
+    nearby scores stack instead of covering each other. Hover any mark. Needs plotly."""
+    import plotly.graph_objects as go
+
+    rows = []
+    for t in teams:
+        gs = team_games(weekly, t, pos, mode)
+        if gs:
+            rows.append({"team": t, "color": team_line_color(t), "games": gs})
+    if not rows:
+        raise SystemExit(f"No {pos} data for {', '.join(teams)}.")
+    rows.sort(key=lambda r: statistics.median(g["points"] for g in r["games"]), reverse=True)
+    n = len(rows)
+    nxt_games = matchups_for_week(sched, week if week is not None else upcoming_week(sched))
+    league_avg = weekly.filter(pl.col("position") == pos)["points"].mean()
+
+    pooled = sorted([g["points"] for r in rows for g in r["games"]] + ([league_avg] if league_avg is not None else []))
+    fence = _quant(pooled, 0.75) + 1.5 * (_quant(pooled, 0.75) - _quant(pooled, 0.25)) if len(pooled) >= 8 else float("inf")
+    ordinary = [v for v in pooled if v <= fence]
+    mx = ordinary[-1]
+    has_break = pooled[-1] > mx
+    step = 20 if mx > 120 else 10 if mx > 60 else 5 if mx > 30 else 2
+    hi = -(-(mx + 1) // step) * step
+    lo = min(0, (int(pooled[0] // step)) * step)
+    brk_w = (hi - lo) * 0.07 if has_break else 0
+    gap = (hi - lo) * 0.015 if has_break else 0
+    x_max = hi + gap + brk_w
+    x_out = hi + gap + brk_w / 2
+    xs = lambda v: v if v <= hi else x_out  # noqa: E731
+
+    l_m, r_m, t_m, b_m = 60, 150, 70, 60
+    plot_w = width - l_m - r_m
+    px_x = (x_max - lo) / plot_w
+    logo_px = 30 if logo_dots else 26   # ring size
+    img_px = logo_px * (0.78 if logo_dots else 0.72)
+    lane_px = logo_px + 2
+    # Logo mode: stack logos whose scores are close into lanes (centre lane first, then alternating above/below).
+    lane_order = [0, 1, -1, 2, -2, 3, -3]
+    lanes: dict[tuple, int] = {}
+    row_lanes: dict[int, int] = {}
+    if logo_dots:
+        for i, r in enumerate(rows):
+            last_x: dict[int, float] = {}
+            for g in sorted(r["games"], key=lambda g: g["points"]):
+                x = xs(g["points"])
+                free = [ln for ln in lane_order[:5] if ln not in last_x or x - last_x[ln] >= lane_px * px_x * 0.97]
+                ln = free[0] if free else min(lane_order[:5], key=lambda ln: last_x.get(ln, -1e9))
+                last_x[ln] = x
+                lanes[(i, g["week"])] = ln
+            row_lanes[i] = max(abs(v) for k, v in lanes.items() if k[0] == i) * 2 + 1
+    # The y axis is in pixels (1 unit = 1px): each row is only as tall as its stacks of logos need.
+    row_h = [max(64, lane_px * row_lanes.get(i, 1) + 18) if logo_dots else 54 for i in range(n)]
+    ycen = [sum(row_h[:i]) + row_h[i] / 2 for i in range(n)]
+    total = sum(row_h)
+    head_px = 52
+    height = t_m + b_m + total + head_px
+    px_y = 1.0
+    boxh = 17 if logo_dots else 14
+
+    fig = go.Figure()
+    shapes, annos = [], []
+    d_x, d_y, d_c, d_t = [], [], [], []      # ordinary dots
+    s_x, s_y, s_c, s_t = [], [], [], []      # stars (most recent game)
+    r_x, r_y, r_c, r_t = [], [], [], []      # rings under the logos (best / worst game)
+    images = []
+    diamonds = []                            # mean markers, drawn last so they sit on top of the logos
+    for i, r in enumerate(rows):
+        c, gs = r["color"], r["games"]
+        yc = ycen[i]
+        vals = sorted(g["points"] for g in gs)
+        q1, med, q3 = _quant(vals, 0.25), _quant(vals, 0.5), _quant(vals, 0.75)
+        mean = sum(vals) / len(vals)
+        shapes += [
+            dict(type="line", x0=xs(vals[0]), x1=xs(vals[-1]), y0=yc, y1=yc, line=dict(color=_rgba(c, 0.7), width=1.5), layer="below"),
+            dict(type="rect", x0=xs(q1), x1=max(xs(q3), xs(q1) + 0.05), y0=yc - boxh, y1=yc + boxh, line=dict(color=c, width=1.5),
+                 fillcolor=_rgba(c, 0.16), layer="below"),
+            dict(type="line", x0=xs(med), x1=xs(med), y0=yc - boxh, y1=yc + boxh, line=dict(color=c, width=3), layer="below"),
+        ]
+        latest = max(g["week"] for g in gs)
+        hi_g = max(gs, key=lambda g: g["points"])
+        lo_g = min(gs, key=lambda g: g["points"])
+        order = sorted(gs, key=lambda g: g["points"])
+        out_n = sum(1 for g in gs if g["points"] > hi)
+        out_seen = 0
+        for k, g in enumerate(order):
+            dy = ((k % 3) - 1) * 7
+            if g["points"] > hi and not logo_dots:
+                dy = (out_seen - (out_n - 1) / 2) * (14 if out_n > 3 else 22)
+                out_seen += 1
+            if logo_dots:
+                dy = lanes[(i, g["week"])] * lane_px
+            x, y = xs(g["points"]), yc + dy
+            tip = f"<b>{r['team']}</b> Wk {g['week']} vs {g['opp']}: {g['points']:.1f}" + (
+                f"<br>that opponent usually: {g['exp']:.1f}" if g["exp"] is not None else "")
+            extreme = logo_dots or g is hi_g or g is lo_g
+            if extreme:
+                r_x.append(x); r_y.append(y); r_c.append(c); r_t.append(tip)
+                images.append(dict(source=logo_url(g["opp"]), xref="x", yref="y", x=x, y=y, sizex=img_px * px_x,
+                                   sizey=img_px * px_y, xanchor="center", yanchor="middle", layer="above"))
+                if g["week"] == latest:
+                    s_x.append(x + logo_px * 0.42 * px_x); s_y.append(y - logo_px * 0.42 * px_y); s_c.append(c); s_t.append(tip + " (most recent)")
+            elif g["week"] == latest:
+                s_x.append(x); s_y.append(y); s_c.append(c); s_t.append(tip + " (most recent)")
+            else:
+                d_x.append(x); d_y.append(y); d_c.append(c); d_t.append(tip)
+            if g["points"] > hi:
+                if logo_dots:  # the true value, to the left of the logo (the break zone squeezes everything above the axis)
+                    annos.append(dict(x=x - (logo_px / 2 + 3) * px_x, y=y, text=f"{g['points']:.1f}", showarrow=False, xanchor="right", font=dict(size=10, color="#555")))
+                else:
+                    annos.append(dict(x=x, y=y - (21 if extreme else 16), text=f"{g['points']:.1f}", showarrow=False, font=dict(size=10, color="#555")))
+        mean_tip = f"<b>{r['team']}</b> mean {mean:.1f} · median {med:.1f} · middle half {q1:.1f}-{q3:.1f}"
+        diamonds.append((xs(mean), yc, c, mean_tip))
+        # Last / Next opponent logos at the right edge
+        newest = max(g["week"] for rr in rows for g in rr["games"])
+        last_g = max(gs, key=lambda g: g["week"])
+        stale = last_g["week"] < newest
+        cx_last, cx_next = (plot_w + 38) / plot_w, (plot_w + 98) / plot_w
+        images.append(dict(source=logo_url(last_g["opp"]), xref="paper", yref="y", x=cx_last, y=yc - (4 if stale else 0), sizex=logo_px / plot_w,
+                           sizey=logo_px * px_y, xanchor="center", yanchor="middle"))
+        if stale:
+            annos.append(dict(xref="paper", x=cx_last, y=yc + 20, text=f"Wk {last_g['week']}", showarrow=False, font=dict(size=9, color="#555")))
+        nx = nxt_games.get(r["team"])
+        if nx:
+            images.append(dict(source=logo_url(nx[0]), xref="paper", yref="y", x=cx_next, y=yc, sizex=logo_px / plot_w, sizey=logo_px * px_y,
+                               xanchor="center", yanchor="middle"))
+        else:
+            annos.append(dict(xref="paper", x=cx_next, y=yc, text="BYE", showarrow=False, font=dict(size=10, color="#555")))
+
+    def add(x, y, color, tip, **marker):
+        if x:
+            fig.add_trace(go.Scatter(x=x, y=y, mode="markers", marker=dict(color=color, **marker), text=tip,
+                                     hovertemplate="%{text}<extra></extra>", showlegend=False))
+
+    add(d_x, d_y, d_c, d_t, size=7, line=dict(color="white", width=1))
+    add(r_x, r_y, "white", r_t, size=logo_px, line=dict(color="#888", width=1))
+    add(s_x, s_y, s_c, s_t, symbol="star", size=15, line=dict(color="white", width=1))
+    # team-colored rings over the neutral ones
+    fig.add_trace(go.Scatter(x=r_x, y=r_y, mode="markers", marker=dict(symbol="circle-open", size=logo_px, color=r_c, line=dict(width=2.5, color=r_c)),
+                             hoverinfo="skip", showlegend=False))
+    for dx_, dy_, dc_, dtip in diamonds:
+        fig.add_trace(go.Scatter(x=[dx_], y=[dy_], mode="markers", marker=dict(symbol="diamond", size=12, color="white", line=dict(color=dc_, width=2.2)),
+                                 hovertemplate="%{text}<extra></extra>", text=[dtip], showlegend=False))
+    if league_avg is not None:
+        shapes.append(dict(type="line", x0=league_avg, x1=league_avg, y0=0, y1=total, line=dict(color="#222", width=1.2, dash="dot")))
+        annos.append(dict(x=league_avg, y=-40, text=f"League avg {league_avg:.1f}", showarrow=False, font=dict(size=11, color="#222")))
+    if has_break:
+        shapes.append(dict(type="rect", x0=hi + gap, x1=x_max, y0=0, y1=total, fillcolor="rgba(120,120,120,0.18)", line_width=0, layer="below"))
+    annos += [dict(xref="paper", x=(plot_w + 38) / plot_w, y=-40, text="<b>Last</b>", showarrow=False, font=dict(size=11)),
+              dict(xref="paper", x=(plot_w + 98) / plot_w, y=-40, text="<b>Next</b>", showarrow=False, font=dict(size=11))]
+    fig.update_layout(
+        title=dict(text=title or mode_label(mode, pos), x=0.01, font=dict(size=18)),
+        width=width, height=height, margin=dict(l=l_m, r=r_m, t=t_m, b=b_m), plot_bgcolor="white", showlegend=False,
+        shapes=shapes, annotations=annos, images=images, hovermode="closest",
+        xaxis=dict(range=[lo, x_max], tickmode="array", tickvals=list(range(int(lo), int(hi) + 1, step)), showgrid=True, gridcolor="#e5e5e5",
+                   zeroline=False, title="Fantasy points per game"),
+        yaxis=dict(range=[total, -head_px], tickmode="array", tickvals=ycen,
+                   ticktext=[f'<b><span style="color:{r["color"]}">{r["team"]}</span></b>' for r in rows], showgrid=False, zeroline=False),
+    )
+    return fig
+
+
+# ---- Interactive chart 2: zoom in on a few teams (a logo on every game) ------
+def zoom_figure(weekly: pl.DataFrame, sched: pl.DataFrame, pos: str, teams: list[str], mode: str = "defense",
+                week: int | None = None, width: int = 1000, row_height: int = 330):
+    """One panel per team: points each week (team color) against what that week's opponent usually produces (gray
+    dashed), with the opponent's logo on every game. The hollow logo past the last game is the upcoming opponent,
+    drawn at what that opponent normally produces. Hover for the numbers. Needs plotly."""
+    import plotly.graph_objects as go
+    from plotly.subplots import make_subplots
+
+    panels = [(t, team_games(weekly, t, pos, mode)) for t in teams]
+    panels = [(t, g) for t, g in panels if g]
+    if not panels:
+        raise SystemExit(f"No {pos} data for {', '.join(teams)}.")
+    n = len(panels)
+    nxt_games = matchups_for_week(sched, week if week is not None else upcoming_week(sched))
+    all_weeks = [g["week"] for _, gs in panels for g in gs]
+    wk_lo, wk_hi = min(all_weeks), max(max(all_weeks), (week or upcoming_week(sched) or 0))
+    vals = [g["points"] for _, gs in panels for g in gs] + [g["exp"] for _, gs in panels for g in gs if g["exp"] is not None]
+    nxt_exp = {t: expected_vs(weekly, nxt_games[t][0], pos, mode) for t, _ in panels if t in nxt_games}
+    vals += [v for v in nxt_exp.values() if v is not None]
+    y_lo, y_hi = min(0, min(vals)), max(vals) * 1.12 + 2
+    l_m, r_m = 60, 30
+    plot_w = width - l_m - r_m
+    plot_h = row_height - 90
+    px_x = (wk_hi + 1.2 - (wk_lo - 0.8)) / plot_w
+    px_y = (y_hi - y_lo) / plot_h
+    logo = 34
+
+    fig = make_subplots(rows=n, cols=1, shared_xaxes=False, vertical_spacing=min(0.12, 60 / (row_height * n)),
+                        subplot_titles=[f"<b>{t}</b>" for t, _ in panels])
+    for i, (t, gs) in enumerate(panels, start=1):
+        c = team_line_color(t)
+        fig.add_trace(go.Scatter(x=[g["week"] for g in gs], y=[g["points"] for g in gs], mode="lines", line=dict(color=c, width=2.5),
+                                 hoverinfo="skip", showlegend=False), row=i, col=1)
+        ex = [g for g in gs if g["exp"] is not None]
+        fig.add_trace(go.Scatter(x=[g["week"] for g in ex], y=[g["exp"] for g in ex], mode="lines+markers",
+                                 line=dict(color=AVG_LINE_COLOR, width=2, dash="dash"), marker=dict(symbol="square", size=6),
+                                 name="What the opponent usually does (other games)", showlegend=(i == 1),
+                                 hovertemplate="Wk %{x}: opponent usually %{y:.1f}<extra></extra>"), row=i, col=1)
+        tips = [f"<b>{t}</b> Wk {g['week']} vs {g['opp']}: <b>{g['points']:.1f}</b>" + (
+            f"<br>opponent usually {g['exp']:.1f} ({g['points'] - g['exp']:+.1f})" if g["exp"] is not None else "") for g in gs]
+        fig.add_trace(go.Scatter(x=[g["week"] for g in gs], y=[g["points"] for g in gs], mode="markers", text=tips, hovertemplate="%{text}<extra></extra>",
+                                 marker=dict(symbol="circle", size=logo, color="white", line=dict(color=c, width=2.5)), showlegend=False), row=i, col=1)
+        for g in gs:
+            fig.add_layout_image(dict(source=logo_url(g["opp"]), xref="x", yref="y", x=g["week"], y=g["points"], sizex=logo * 0.72 * px_x,
+                                      sizey=logo * 0.72 * px_y, xanchor="center", yanchor="middle", layer="above"), row=i, col=1)
+        nx = nxt_games.get(t)
+        if nx and nxt_exp.get(t) is not None:
+            nw = week if week is not None else upcoming_week(sched)
+            fig.add_trace(go.Scatter(x=[nw], y=[nxt_exp[t]], mode="markers", text=[f"<b>{t}</b> Wk {nw} vs {nx[0]} (upcoming)<br>{nx[0]} normally: {nxt_exp[t]:.1f}"],
+                                     hovertemplate="%{text}<extra></extra>", showlegend=False,
+                                     marker=dict(symbol="circle", size=logo, color="rgba(255,255,255,0.6)", line=dict(color=c, width=1.5))), row=i, col=1)
+            fig.add_layout_image(dict(source=logo_url(nx[0]), xref="x", yref="y", x=nw, y=nxt_exp[t], sizex=logo * 0.72 * px_x, sizey=logo * 0.72 * px_y,
+                                      xanchor="center", yanchor="middle", layer="above", opacity=0.55), row=i, col=1)
+        fig.update_xaxes(range=[wk_lo - 0.8, wk_hi + 1.2], tickmode="linear", dtick=1, showgrid=True, gridcolor="#eee", row=i, col=1,
+                         title="Week" if i == n else None)
+        fig.update_yaxes(range=[y_lo, y_hi], showgrid=True, gridcolor="#eee", zeroline=False, title="Fantasy points", row=i, col=1)
+    fig.update_layout(title=dict(text=f"{mode_label(mode, pos)} - zoomed in (hollow logo = upcoming opponent, at what it usually produces)", x=0.01, font=dict(size=16)),
+                      width=width, height=row_height * n + 60, margin=dict(l=l_m, r=r_m, t=80, b=50), plot_bgcolor="white",
+                      legend=dict(orientation="h", y=1.0 + 30 / (row_height * n), x=0.01))
+    return fig
+
+
+# ---- HTML tables: your players, and the compare table -----------------------
+def _logo_img(team: str | None, h: int = 20) -> str:
+    return f'<img src="{logo_url(team)}" height="{h}" style="vertical-align:middle" alt="{team}"> ' if team else ""
+
+
+def _mode_stats(weekly: pl.DataFrame, pos: str, mode: str) -> dict[str, dict]:
+    """team -> avg, rank (1 = most points), diff (avg of points - what that opponent usually does), diff_rank
+    for every team at the position in this view."""
+    col = "team" if mode == "defense" else "opponent"
+    out = {}
+    for t in weekly.filter(pl.col("position") == pos)[col].unique().to_list():
+        gs = team_games(weekly, t, pos, mode)
+        diffs = [g["points"] - g["exp"] for g in gs if g["exp"] is not None]
+        out[t] = {"avg": sum(g["points"] for g in gs) / len(gs), "diff": sum(diffs) / len(diffs) if diffs else None}
+    for key, rk in (("avg", "rank"), ("diff", "diff_rank")):
+        ranked = sorted((t for t in out if out[t][key] is not None), key=lambda t: out[t][key], reverse=True)
+        for k, t in enumerate(ranked, start=1):
+            out[t][rk] = k
+    return out
+
+
+def my_players_html(rows: list[dict], weekly: pl.DataFrame, week: int | None) -> str:
+    """Your players and who they face: the opponent's defense rating at that position (+/- Rk 1 = softest)."""
+    cache: dict[str, dict] = {}
+    body = []
+    for r in rows:
+        pos = r["position"]
+        st = cache.setdefault(pos, _mode_stats(weekly, pos, "defense"))
+        if r["opponent"] is None:
+            body.append(f"<tr><td class='team'>{r['name']}</td><td>{pos}</td><td>{_logo_img(r['team'])}{r['team']}</td><td colspan=5>BYE</td></tr>")
+            continue
+        s = st.get(r["opponent"], {})
+        avg, diff = s.get("avg"), s.get("diff")
+        fmt = lambda v, f: "-" if v is None else f.format(v)  # noqa: E731
+        vals_avg = [v["avg"] for v in st.values()]
+        vals_diff = [v["diff"] for v in st.values() if v["diff"] is not None]
+        body.append(
+            f"<tr><td class='team'>{r['name']}</td><td>{pos}</td><td>{_logo_img(r['team'])}{r['team']}</td>"
+            f"<td>{'vs' if r['home'] else '@'} {_logo_img(r['opponent'])}{r['opponent']}</td>"
+            f"<td{_heat(avg, min(vals_avg), max(vals_avg)) if vals_avg else ''}>{fmt(avg, '{:.1f}')}</td>"
+            f"<td{_heat(diff, min(vals_diff), max(vals_diff), center=0.0) if vals_diff else ''}>{fmt(diff, '{:+.1f}')}</td>"
+            f"<td>{fmt(s.get('rank'), '{:d}')}</td><td>{fmt(s.get('diff_rank'), '{:d}')}</td></tr>"
+        )
+    head = ("<tr><th>Player</th><th>Pos</th><th>Team</th><th>Wk " + (str(week) if week else "") + " game</th><th title='Fantasy points the opposing defense allows per game at the position'>Allows/G</th>"
+            "<th title='Points allowed minus what those offenses usually score elsewhere'>+/-</th><th title='1 = most points allowed'>Rank</th>"
+            "<th title='1 = softest matchup after adjusting for opponents'>+/- Rk</th></tr>")
+    return _HTML_CSS + f'<div class="fpa-wrap"><h3>Your players this week</h3><table class="fpa-table"><thead>{head}</thead><tbody>{"".join(body)}</tbody></table></div>'
+
+
+def compare_table_html(weekly: pl.DataFrame, sched: pl.DataFrame, pos: str, teams: list[str], mode: str = "defense",
+                       week: int | None = None, mine: list[dict] | None = None, last: int = 3) -> str:
+    """Side-by-side numbers for a few teams at one position (the site's PA Compare table): this week's matchup
+    (with your players in it), rank, average, median, last-N average, high, low, and +/-."""
+    week = week if week is not None else upcoming_week(sched)
+    games = matchups_for_week(sched, week)
+    allst = _mode_stats(weekly, pos, mode)
+    avgs = [v["avg"] for v in allst.values()]
+    diffs = [v["diff"] for v in allst.values() if v["diff"] is not None]
+    rows = []
+    for t in teams:
+        gs = team_games(weekly, t, pos, mode)
+        if gs:
+            rows.append((t, gs))
+    rows.sort(key=lambda x: statistics.median(g["points"] for g in x[1]), reverse=True)
+    body = []
+    for t, gs in rows:
+        pts = [g["points"] for g in gs]
+        st = allst[t]
+        opp, home = games.get(t, (None, None))
+        who = ""
+        if mine and opp:
+            names = [p["name"] for p in mine if p["position"] == pos and ((mode == "defense" and p["opponent"] == t) or (mode == "offense" and p["team"] == t))]
+            who = f" <span style='color:#555'>({', '.join(names)})</span>" if names else ""
+        match = f"{'vs' if home else '@'} {_logo_img(opp)}{opp}{who}" if opp else "BYE"
+        l_n = pts[-last:]
+        d = st["diff"]
+        body.append(
+            f"<tr><td class='team'>{_logo_img(t)}<b style='color:{team_line_color(t)}'>{t}</b></td><td>{match}</td><td>{st.get('rank', '-')}</td>"
+            f"<td{_heat(st['avg'], min(avgs), max(avgs))}>{st['avg']:.1f}</td><td>{statistics.median(pts):.1f}</td><td>{sum(l_n) / len(l_n):.1f}</td>"
+            f"<td>{max(pts):.1f}</td><td>{min(pts):.1f}</td>"
+            f"<td{_heat(d, min(diffs), max(diffs), center=0.0) if (d is not None and diffs) else ''}>{'-' if d is None else f'{d:+.1f}'}</td><td>{st.get('diff_rank', '-')}</td></tr>"
+        )
+    who_col = "Defense" if mode == "defense" and pos != "DST" else "Offense" if mode == "defense" else "Team"
+    head = (f"<tr><th>{who_col}</th><th>Wk {week} game</th><th title='1 = most points'>Rank</th><th>Avg</th><th>Med</th><th>L{last}</th>"
+            "<th>High</th><th>Low</th><th title='Average of (points - what that opponent usually does)'>+/-</th><th title='1 = highest +/-'>+/- Rk</th></tr>")
+    return _HTML_CSS + (f'<div class="fpa-wrap"><h3>{mode_label(mode, pos)}</h3><table class="fpa-table"><thead>{head}</thead>'
+                        f'<tbody>{"".join(body)}</tbody></table></div>')
+
+
+def weekly_grid_html(weekly: pl.DataFrame, pos: str, mode: str = "defense", teams: list[str] | None = None) -> str:
+    """Every team by every week (the site's PA by Week): points with the opponent's logo, shaded green (more) to
+    red (fewer). Restrict to a few teams with `teams`."""
+    col = "team" if mode == "defense" else "opponent"
+    g = weekly.filter(pl.col("position") == pos)
+    all_weeks = sorted(g["week"].unique().to_list())
+    allv = g["points"].to_list()
+    lo, hi = min(allv), max(allv)
+    st = _mode_stats(weekly, pos, mode)
+    order = sorted(st, key=lambda t: st[t]["avg"], reverse=True)
+    if teams:
+        order = [t for t in order if t in teams]
+    body = []
+    for t in order:
+        by_wk = {x["week"]: x for x in team_games(weekly, t, pos, mode)}
+        cells = []
+        for w in all_weeks:
+            x = by_wk.get(w)
+            cells.append("<td></td>" if x is None else f"<td{_heat(x['points'], lo, hi)} title='Wk {w} vs {x['opp']}'>{x['points']:.1f}<br>{_logo_img(x['opp'], 14)}</td>")
+        body.append(f"<tr><td class='team'><b style='color:{team_line_color(t)}'>{t}</b></td><td>{st[t]['avg']:.1f}</td>{''.join(cells)}</tr>")
+    head = "<tr><th>Team</th><th>Avg</th>" + "".join(f"<th>{w}</th>" for w in all_weeks) + "</tr>"
+    return _HTML_CSS + (f'<div class="fpa-wrap"><h3>{mode_label(mode, pos)}, by week</h3><table class="fpa-table"><thead>{head}</thead>'
+                        f'<tbody>{"".join(body)}</tbody></table></div>')
+
+
+def views_document(weekly, sched, positions, mine_rows, focus, mode, week, zoom_spec=None, logo_dots: bool = True) -> str:
+    """One self-contained HTML page: your players, then per position the compare table, the distribution chart and
+    a zoomed-in view. With no player list every team is charted. `zoom_spec` = (teams, position) adds a zoom."""
+    parts = ["<!doctype html><meta charset='utf-8'><title>Fantasy points allowed - this week</title><body style='background:#fff;font-family:system-ui,sans-serif'>"]
+    first = [True]
+
+    def fig_html(fig):
+        html = fig.to_html(full_html=False, include_plotlyjs="cdn" if first[0] else False)
+        first[0] = False
+        return html
+
+    if mine_rows:
+        parts.append(my_players_html(mine_rows, weekly, week))
+    have = set(weekly["position"].unique().to_list())
+    for pos in positions:
+        if pos not in have:
+            continue
+        teams = focus.get(pos) if focus else all_teams(weekly, pos, mode)
+        if not teams:
+            continue
+        parts.append(compare_table_html(weekly, sched, pos, teams, mode, week, mine_rows or None))
+        parts.append(fig_html(distribution_figure(weekly, sched, pos, teams, mode, week, logo_dots=logo_dots)))
+        if focus and len(teams) <= 5:
+            parts.append(fig_html(zoom_figure(weekly, sched, pos, teams, mode, week)))
+    if zoom_spec:
+        zt, zp = zoom_spec
+        parts.append(fig_html(zoom_figure(weekly, sched, zp, zt, mode, week)))
+    return "".join(parts)
+
+
 def default_season() -> int:
     today = date.today()
     return today.year if today.month >= 9 else today.year - 1  # Jan-Aug: the season that just finished
@@ -1121,6 +1741,17 @@ def main() -> int:
     ap.add_argument("--schedule-metric", choices=["diff", "raw"], default="diff",
                     help="schedule-strength tables: average opponent +/- (default) or raw FPA/G")
     ap.add_argument("--html", metavar="FILE", help="write a sortable, color-coded HTML report of the tables (open it in a browser)")
+    ap.add_argument("--my-players", metavar="NAMES", help="your players, separated by commas or semicolons (a defense is e.g. 'Eagles D/ST'); "
+                    "narrows the views to the teams they face this week")
+    ap.add_argument("--players-file", metavar="FILE", help="text file with your players, one per line")
+    ap.add_argument("--roster-team", type=int, metavar="ID", help="read your players from this team id of the PUBLIC --league-id (omit the id to list teams: use 0)")
+    ap.add_argument("--view", choices=["defense", "offense"], default="defense",
+                    help="views from the defense side (points allowed to the opposing players, default) or the offense side (points your players' team scores)")
+    ap.add_argument("--focus", metavar="TEAMS", help="extra teams to add to every position's views, e.g. SF,DET")
+    ap.add_argument("--zoom", metavar="TEAMS:POS", help="add a zoomed-in chart with every opponent's logo, e.g. DET,SF:WR")
+    ap.add_argument("--logos", choices=["all", "extremes"], default="all",
+                    help="distribution chart: a logo on every game (default) or only on each team's best and worst game")
+    ap.add_argument("--views-html", metavar="FILE", help="write the interactive page (your players, compare tables, distribution + zoom charts); needs plotly")
     ap.add_argument("--partial-weeks", action="store_true",
                     help="also include a week that is still in progress (default: only weeks where every game is final)")
     ap.add_argument("--show-scoring", action="store_true", help="print the scoring in use and exit")
@@ -1183,6 +1814,37 @@ def main() -> int:
             encoding="utf-8",
         )
         print(f"\nWrote {a.html} - open it in a browser")
+    if a.views_html:
+        names: list[str] = []
+        if a.my_players:
+            names += parse_player_list(a.my_players)
+        if a.players_file:
+            names += parse_player_list(Path(a.players_file).read_text(encoding="utf-8"))
+        if a.roster_team is not None:
+            if not a.league_id:
+                ap.error("--roster-team needs --league-id")
+            got, tname = fetch_espn_roster(a.league_id, a.season, a.roster_team or None)
+            print(f"Read {len(got)} players from '{tname}'.")
+            names += got
+        mine, problems = match_players(names, a.season) if names else ([], [])
+        for p in problems:
+            print("  note:", p)
+        week = upcoming_week(sched)
+        rows = my_matchups(mine, sched, week, a.view) if mine else []
+        extra = [t.strip().upper() for t in (a.focus or "").split(",") if t.strip()]
+        focus = focus_teams(rows, extra, positions)
+        zoom = None
+        if a.zoom:
+            zt, _, zp = a.zoom.partition(":")
+            zoom = ([t.strip().upper() for t in zt.split(",") if t.strip()], zp.strip().upper())
+            if zp.strip().upper() not in POSITIONS:
+                ap.error(f"--zoom expects TEAMS:POS with POS one of {', '.join(POSITIONS)}")
+        try:
+            Path(a.views_html).write_text(views_document(weekly, sched, positions, rows, focus, a.view, week, zoom, a.logos == "all"), encoding="utf-8")
+        except ImportError:
+            print("The interactive page needs plotly: pip install plotly", file=sys.stderr)
+            return 1
+        print(f"\nWrote {a.views_html} - open it in a browser (it loads team logos, so it needs internet)")
     out = Path(a.out) if a.out else None
     if out:
         out.mkdir(parents=True, exist_ok=True)
