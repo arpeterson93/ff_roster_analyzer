@@ -428,7 +428,7 @@ function distributionSvg(rows, leagueAvg, nameOf, allLogos = false) {
     });
     return m;
   });
-  const rowHs = lanesOf.map((m) => (allLogos ? Math.max(rowH, laneH * (2 * Math.max(0, ...[...m.values()].map(Math.abs)) + 1) + 14) : rowH));
+  const rowHs = lanesOf.map((m) => (allLogos ? Math.max(rowH, laneH * (2 * Math.max(0, ...[...m.values()].map(Math.abs)) + 1) + 30) : rowH));
   const cys = rowHs.map((h, i) => top + rowHs.slice(0, i).reduce((a, b) => a + b, 0) + h / 2);
   const H = top + rowHs.reduce((a, b) => a + b, 0) + axisH;
   let out = `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Distribution of points per game" style="display:block;max-width:${W * 1.4}px;font-size:11px">`;
@@ -461,7 +461,11 @@ function distributionSvg(rows, leagueAvg, nameOf, allLogos = false) {
     const mean = sorted.reduce((a, b) => a + b, 0) / sorted.length;
     out += `<line x1="${x(sorted[0])}" x2="${x(sorted[sorted.length - 1])}" y1="${cy}" y2="${cy}" stroke="${r.color}" stroke-width="1.5" opacity="0.7"/>`;
     out += `<rect x="${x(q1)}" y="${cy - 14}" width="${Math.max(x(q3) - x(q1), 1)}" height="28" fill="${r.color}" fill-opacity="0.16" stroke="${r.color}" stroke-width="1.5" rx="2"/>`;
-    out += `<line x1="${x(med)}" x2="${x(med)}" y1="${cy - 14}" y2="${cy + 14}" stroke="${r.color}" stroke-width="3"/>`;
+    // Every-game mode: logos fill the middle of the row, so the median runs the full row height (logos sit on
+    // top of it) and the mean diamond moves to the row's bottom edge, with a faint guide line behind the logos.
+    const halfH = allLogos ? rowHs[i] / 2 - 2 : 14;
+    out += `<line x1="${x(med)}" x2="${x(med)}" y1="${cy - halfH}" y2="${cy + halfH}" stroke="${r.color}" stroke-width="3"/>`;
+    if (allLogos) out += `<line x1="${x(mean)}" x2="${x(mean)}" y1="${cy - halfH}" y2="${cy + halfH}" stroke="${r.color}" stroke-width="1" stroke-dasharray="2 3" opacity="0.6"/>`;
     // Dots: spread vertically by a fixed pattern so games with near-equal points don't hide each other.
     const order = r.games.map((g, k) => ({ g, k })).sort((a, b) => a.g.points - b.g.points);
     // Outliers share one spot in the break zone, so they stack evenly (with room for each value label)
@@ -507,7 +511,8 @@ function distributionSvg(rows, leagueAvg, nameOf, allLogos = false) {
       }
     });
     out += logos;
-    out += `<path d="M${x(mean)} ${cy - 7} l6 7 l-6 7 l-6 -7 z" fill="var(--card)" stroke="${r.color}" stroke-width="1.8"><title>Mean ${fmt(mean, 1)} &middot; Median ${fmt(med, 1)} &middot; middle half ${fmt(q1, 1)}-${fmt(q3, 1)}</title></path>`;
+    const my = allLogos ? cy + halfH - 6 : cy;  // inside the extra bottom padding, clear of the lowest logo lane
+    out += `<path d="M${x(mean)} ${my - 7} l6 7 l-6 7 l-6 -7 z" fill="var(--card)" stroke="${r.color}" stroke-width="1.8"><title>Mean ${fmt(mean, 1)} &middot; Median ${fmt(med, 1)} &middot; middle half ${fmt(q1, 1)}-${fmt(q3, 1)}</title></path>`;
   });
   out += `<text x="${lastCx}" y="${top - 11}" text-anchor="middle" font-weight="700" style="fill:var(--ink-900)">Last</text><text x="${nextCx}" y="${top - 11}" text-anchor="middle" font-weight="700" style="fill:var(--ink-900)">Next</text>`;
   if (leagueAvg !== null) {

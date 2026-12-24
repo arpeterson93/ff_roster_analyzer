@@ -1396,7 +1396,7 @@ def distribution_figure(weekly: pl.DataFrame, sched: pl.DataFrame, pos: str, tea
                 lanes[(i, g["week"])] = ln
             row_lanes[i] = max(abs(v) for k, v in lanes.items() if k[0] == i) * 2 + 1
     # The y axis is in pixels (1 unit = 1px): each row is only as tall as its stacks of logos need.
-    row_h = [max(64, lane_px * row_lanes.get(i, 1) + 18) if logo_dots else 54 for i in range(n)]
+    row_h = [max(64, lane_px * row_lanes.get(i, 1) + 30) if logo_dots else 54 for i in range(n)]
     ycen = [sum(row_h[:i]) + row_h[i] / 2 for i in range(n)]
     total = sum(row_h)
     head_px = 52
@@ -1414,6 +1414,7 @@ def distribution_figure(weekly: pl.DataFrame, sched: pl.DataFrame, pos: str, tea
     for i, r in enumerate(rows):
         c, gs = r["color"], r["games"]
         yc = ycen[i]
+        mh = row_h[i] / 2 - 2 if logo_dots else boxh  # median line half-height
         vals = sorted(g["points"] for g in gs)
         q1, med, q3 = _quant(vals, 0.25), _quant(vals, 0.5), _quant(vals, 0.75)
         mean = sum(vals) / len(vals)
@@ -1421,8 +1422,10 @@ def distribution_figure(weekly: pl.DataFrame, sched: pl.DataFrame, pos: str, tea
             dict(type="line", x0=xs(vals[0]), x1=xs(vals[-1]), y0=yc, y1=yc, line=dict(color=_rgba(c, 0.7), width=1.5), layer="below"),
             dict(type="rect", x0=xs(q1), x1=max(xs(q3), xs(q1) + 0.05), y0=yc - boxh, y1=yc + boxh, line=dict(color=c, width=1.5),
                  fillcolor=_rgba(c, 0.16), layer="below"),
-            dict(type="line", x0=xs(med), x1=xs(med), y0=yc - boxh, y1=yc + boxh, line=dict(color=c, width=3), layer="below"),
+            dict(type="line", x0=xs(med), x1=xs(med), y0=yc - mh, y1=yc + mh, line=dict(color=c, width=3), layer="below"),
         ]
+        if logo_dots:  # logos fill the middle of the row: median runs the full row behind them, mean guide dotted
+            shapes.append(dict(type="line", x0=xs(mean), x1=xs(mean), y0=yc - mh, y1=yc + mh, line=dict(color=_rgba(c, 0.6), width=1, dash="dot"), layer="below"))
         latest = max(g["week"] for g in gs)
         hi_g = max(gs, key=lambda g: g["points"])
         lo_g = min(gs, key=lambda g: g["points"])
@@ -1456,7 +1459,7 @@ def distribution_figure(weekly: pl.DataFrame, sched: pl.DataFrame, pos: str, tea
                 else:
                     annos.append(dict(x=x, y=y - (21 if extreme else 16), text=f"{g['points']:.1f}", showarrow=False, font=dict(size=10, color="#555")))
         mean_tip = f"<b>{r['team']}</b> mean {mean:.1f} · median {med:.1f} · middle half {q1:.1f}-{q3:.1f}"
-        diamonds.append((xs(mean), yc, c, mean_tip))
+        diamonds.append((xs(mean), yc + mh - 8 if logo_dots else yc, c, mean_tip))  # bottom edge when logos fill the row
         # Last / Next opponent logos at the right edge
         newest = max(g["week"] for rr in rows for g in rr["games"])
         last_g = max(gs, key=lambda g: g["week"])
