@@ -3,7 +3,7 @@ position per league, for sharing.
 
     python tools/pa_distribution_images.py [OUT_DIR] [THROUGH_WEEK]
 
-THROUGH_WEEK (default 14) drops every game after that week from the charts, so a half-played week
+THROUGH_WEEK (default 15) drops every game after that week from the charts, so a half-played week
 never leaks in.
 
 Builds a throwaway copy of docs/ with the latest published data (origin/site-data), opens the real
@@ -74,7 +74,7 @@ def build_site(tmp: Path, through_week: int) -> Path:
 def main() -> None:
     out = Path(sys.argv[1]) if len(sys.argv) > 1 else Path.home() / "Pictures" / "pa-distribution"
     out.mkdir(parents=True, exist_ok=True)
-    through_week = int(sys.argv[2]) if len(sys.argv) > 2 else 14
+    through_week = int(sys.argv[2]) if len(sys.argv) > 2 else 15
     subprocess.run(["git", "fetch", "-q", "origin", "site-data"], cwd=ROOT, check=True)
     with tempfile.TemporaryDirectory() as t:
         site = build_site(Path(t), through_week)
@@ -121,7 +121,7 @@ def main() -> None:
                     n_teams = page.locator("[data-compare-team].selected").count()
                     title = f"{POS_NAME.get(pos, pos)}: Fantasy points allowed by defense" + (f", {pos_label}" if pos_label else "")
                     prefix = (pos_label.lower().replace(" ", "-") + "_") if pos_label else ""
-                    key = "Ordered by median. Each dot is a game. Box = middle half of games, thick line = median, diamond = mean, dotted line = league average."
+                    key = "Ordered by median. Each dot is a game, star = most recent game. Box = middle half of games, thick line = median, diamond = mean, dotted line = league average."
                     page.evaluate(
                         """([title, key]) => {
                           document.getElementById('shot')?.remove();

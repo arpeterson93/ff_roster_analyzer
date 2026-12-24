@@ -434,13 +434,21 @@ function distributionSvg(rows, leagueAvg, nameOf) {
     // instead of using the 3-step pattern, which put their labels on top of each other.
     const nOut = order.filter(({ g }) => g.points > hi).length;
     let outSeen = 0;
+    const latestWeek = Math.max(...r.games.map((g) => Number(g.week)));  // the team's most recent game gets a star
     order.forEach(({ g }, n) => {
       let dy = ((n % 3) - 1) * 7;
       if (g.points > hi) {
         dy = (outSeen - (nOut - 1) / 2) * (nOut > 3 ? 14 : 22);
         outSeen += 1;
       }
-      out += `<circle cx="${x(g.points)}" cy="${cy + dy}" r="3.2" fill="${r.color}" stroke="var(--card)" stroke-width="1"><title>Wk ${g.week}${g.opp ? " vs " + escapeHtml(nameOf(g.opp)) : ""}: ${fmt(g.points, 1)}</title></circle>`;
+      const tip = `<title>Wk ${g.week}${g.opp ? " vs " + escapeHtml(nameOf(g.opp)) : ""}: ${fmt(g.points, 1)}${Number(g.week) === latestWeek ? " (most recent)" : ""}</title>`;
+      if (Number(g.week) === latestWeek) {
+        const sx = x(g.points), sy = cy + dy;
+        const pts = Array.from({ length: 10 }, (_, k) => { const a = -Math.PI / 2 + (k * Math.PI) / 5, rad = k % 2 ? 3.1 : 7.2; return `${(sx + rad * Math.cos(a)).toFixed(1)},${(sy + rad * Math.sin(a)).toFixed(1)}`; }).join(" ");
+        out += `<polygon points="${pts}" fill="${r.color}" stroke="var(--card)" stroke-width="1.2" stroke-linejoin="round">${tip}</polygon>`;
+      } else {
+        out += `<circle cx="${x(g.points)}" cy="${cy + dy}" r="3.2" fill="${r.color}" stroke="var(--card)" stroke-width="1">${tip}</circle>`;
+      }
       if (g.points > hi) out += `<text x="${x(g.points)}" y="${cy + dy - 8}" text-anchor="middle" font-size="10" style="fill:var(--ink-700);stroke:var(--card);stroke-width:3px;paint-order:stroke">${fmt(g.points, 1)}</text>`;
     });
     out += `<path d="M${x(mean)} ${cy - 7} l6 7 l-6 7 l-6 -7 z" fill="var(--card)" stroke="${r.color}" stroke-width="1.8"><title>Mean ${fmt(mean, 1)} &middot; Median ${fmt(med, 1)} &middot; middle half ${fmt(q1, 1)}-${fmt(q3, 1)}</title></path>`;
@@ -835,7 +843,7 @@ export function renderMatchups(container, data) {
           ? "Points each team's position group scored each week"
           : "Points each defense allowed each week at the position") +
         (cstyleSelect.value === "dist"
-          ? ". One row per team: each dot is a game, the box is the middle half of games, the thick tick the median, the diamond the mean, the thin line min to max. Rows are ordered by median, most points first. Hover a dot for the week and opponent. Tap teams to add or remove them; the dotted line is the league average per team-week."
+          ? ". One row per team: each dot is a game (the star is the most recent one), the box is the middle half of games, the thick tick the median, the diamond the mean, the thin line min to max. Rows are ordered by median, most points first. Hover a dot for the week and opponent. Tap teams to add or remove them; the dotted line is the league average per team-week."
           : ". Starts with " + (mode === "offense" ? "the teams your players belong to" : "the defenses your players face this week") + " at the position; tap teams to add or remove them. The dotted line is the league average per team-week.") +
         (pos === "DST" ? (mode === "offense" ? " For DST the team shown is the defense." : " For DST the team shown is the offense.") : "");
       const cs = getComputedStyle(document.documentElement);
