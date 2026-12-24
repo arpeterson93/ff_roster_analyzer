@@ -1468,13 +1468,13 @@ def distribution_figure(weekly: pl.DataFrame, sched: pl.DataFrame, pos: str, tea
         images.append(dict(source=logo_url(last_g["opp"]), xref="paper", yref="y", x=cx_last, y=yc - (4 if stale else 0), sizex=logo_px / plot_w,
                            sizey=logo_px * px_y, xanchor="center", yanchor="middle"))
         if stale:
-            annos.append(dict(xref="paper", x=cx_last, y=yc + 20, text=f"Wk {last_g['week']}", showarrow=False, font=dict(size=9, color="#555")))
+            annos.append(dict(xref="paper", xanchor="center", x=cx_last, y=yc + 20, text=f"Wk {last_g['week']}", showarrow=False, font=dict(size=9, color="#555")))
         nx = nxt_games.get(r["team"])
         if nx:
             images.append(dict(source=logo_url(nx[0]), xref="paper", yref="y", x=cx_next, y=yc, sizex=logo_px / plot_w, sizey=logo_px * px_y,
                                xanchor="center", yanchor="middle"))
         else:
-            annos.append(dict(xref="paper", x=cx_next, y=yc, text="BYE", showarrow=False, font=dict(size=10, color="#555")))
+            annos.append(dict(xref="paper", xanchor="center", x=cx_next, y=yc, text="BYE", showarrow=False, font=dict(size=10, color="#555")))
 
     def add(x, y, color, tip, **marker):
         if x:
@@ -1495,8 +1495,8 @@ def distribution_figure(weekly: pl.DataFrame, sched: pl.DataFrame, pos: str, tea
         annos.append(dict(x=league_avg, y=-40, text=f"League avg {league_avg:.1f}", showarrow=False, font=dict(size=11, color="#222")))
     if has_break:
         shapes.append(dict(type="rect", x0=hi + gap, x1=x_max, y0=0, y1=total, fillcolor="rgba(120,120,120,0.18)", line_width=0, layer="below"))
-    annos += [dict(xref="paper", x=(plot_w + 38) / plot_w, y=-40, text="<b>Last</b>", showarrow=False, font=dict(size=11)),
-              dict(xref="paper", x=(plot_w + 98) / plot_w, y=-40, text="<b>Next</b>", showarrow=False, font=dict(size=11))]
+    annos += [dict(xref="paper", xanchor="center", x=(plot_w + 38) / plot_w, y=-40, text="<b>Last</b>", showarrow=False, font=dict(size=11)),
+              dict(xref="paper", xanchor="center", x=(plot_w + 98) / plot_w, y=-40, text="<b>Next</b>", showarrow=False, font=dict(size=11))]
     fig.update_layout(
         title=dict(text=title or mode_label(mode, pos), x=0.01, font=dict(size=18)),
         width=width, height=height, margin=dict(l=l_m, r=r_m, t=t_m, b=b_m), plot_bgcolor="white", showlegend=False,
