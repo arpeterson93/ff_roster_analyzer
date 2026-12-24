@@ -1302,6 +1302,25 @@ def focus_teams(rows: list[dict], extra: list[str] | None = None, positions: lis
     return out
 
 
+def build_sections(mine: list[dict], sched: pl.DataFrame, week: int | None, view: str = "defense",
+                   extra_defenses: list[str] | None = None, extra_offenses: list[str] | None = None,
+                   positions: list[str] | None = None) -> list[dict]:
+    """The views to show, as a list of {"mode", "rows", "focus"}. `view` is "defense", "offense" or "both": the side(s)
+    your players' teams are picked from. A side with extra teams listed (extra_defenses / extra_offenses) is shown
+    even if `view` doesn't include it, charting just those teams. With nothing picked, the one `view` side shows every
+    team (focus is empty then)."""
+    sections = []
+    for mode, extra in (("defense", extra_defenses or []), ("offense", extra_offenses or [])):
+        uses_players = view in (mode, "both") and bool(mine)
+        if not (uses_players or extra):
+            continue
+        rows = my_matchups(mine, sched, week, mode) if uses_players else []
+        sections.append({"mode": mode, "rows": rows, "focus": focus_teams(rows, extra, positions)})
+    if not sections:  # nothing picked: every team on the chosen side
+        sections.append({"mode": "offense" if view == "offense" else "defense", "rows": [], "focus": {}})
+    return sections
+
+
 def all_teams(weekly: pl.DataFrame, pos: str, mode: str = "defense") -> list[str]:
     """Every team that has games at the position in this view."""
     return sorted(weekly.filter(pl.col("position") == pos)["team" if mode == "defense" else "opponent"].unique().to_list())
@@ -1694,9 +1713,10 @@ def weekly_grid_html(weekly: pl.DataFrame, pos: str, mode: str = "defense", team
                         f'<tbody>{"".join(body)}</tbody></table></div>')
 
 
-def views_document(weekly, sched, positions, mine_rows, focus, mode, week, zoom_spec=None, logo_dots: bool = True) -> str:
-    """One self-contained HTML page: your players, then per position the compare table, the distribution chart and
-    a zoomed-in view. With no player list every team is charted. `zoom_spec` = (teams, position) adds a zoom."""
+def views_document(weekly, sched, positions, mine_rows, sections, week, zoom_spec=None, logo_dots: bool = True) -> str:
+    """One self-contained HTML page: your players, then for each view in `sections` (see build_sections) and position
+    the distribution chart with the compare table beneath it, and a zoomed-in view for up to five teams. A section with
+    no focus charts every team. `zoom_spec` = (teams, position) adds a zoom."""
     parts = ["<!doctype html><meta charset='utf-8'><title>Fantasy points allowed - this week</title><body style='background:#fff;font-family:system-ui,sans-serif'>"]
     first = [True]
 
@@ -1708,20 +1728,22 @@ def views_document(weekly, sched, positions, mine_rows, focus, mode, week, zoom_
     if mine_rows:
         parts.append(my_players_html(mine_rows, weekly, week))
     have = set(weekly["position"].unique().to_list())
-    for pos in positions:
-        if pos not in have:
-            continue
-        teams = focus.get(pos) if focus else all_teams(weekly, pos, mode)
-        if not teams:
-            continue
-        parts.append(fig_html(distribution_figure(weekly, sched, pos, teams, mode, week, logo_dots=logo_dots)))
-        if focus:  # like the site: the numbers (and your players) sit right under the chart; skipped for all 32 teams
-            parts.append(compare_table_html(weekly, sched, pos, teams, mode, week, mine_rows or None))
-        if focus and len(teams) <= 5:
-            parts.append(fig_html(zoom_figure(weekly, sched, pos, teams, mode, week)))
+    for sec in sections:
+        mode, focus = sec["mode"], sec["focus"]
+        for pos in positions:
+            if pos not in have:
+                continue
+            teams = focus.get(pos) if focus else all_teams(weekly, pos, mode)
+            if not teams:
+                continue
+            parts.append(fig_html(distribution_figure(weekly, sched, pos, teams, mode, week, logo_dots=logo_dots)))
+            if focus:  # like the site: the numbers (and your players) sit right under the chart; skipped for all 32 teams
+                parts.append(compare_table_html(weekly, sched, pos, teams, mode, week, mine_rows or None))
+            if focus and len(teams) <= 5:
+                parts.append(fig_html(zoom_figure(weekly, sched, pos, teams, mode, week)))
     if zoom_spec:
         zt, zp = zoom_spec
-        parts.append(fig_html(zoom_figure(weekly, sched, zp, zt, mode, week)))
+        parts.append(fig_html(zoom_figure(weekly, sched, zp, zt, sections[0]["mode"], week)))
     return "".join(parts)
 
 
@@ -1757,9 +1779,11 @@ def main() -> int:
                     "narrows the views to the teams they face this week")
     ap.add_argument("--players-file", metavar="FILE", help="text file with your players, one per line")
     ap.add_argument("--roster-team", type=int, metavar="ID", help="read your players from this team id of the PUBLIC --league-id: the number after teamId= in your team's fantasy.espn.com address (use 0 to list the teams)")
-    ap.add_argument("--view", choices=["defense", "offense"], default="defense",
-                    help="views from the defense side (points allowed to the opposing players, default) or the offense side (points your players' team scores)")
-    ap.add_argument("--focus", metavar="TEAMS", help="extra teams to add to every position's views, e.g. SF,DET")
+    ap.add_argument("--view", choices=["defense", "offense", "both"], default="defense",
+                    help="views from the defense side (points allowed to the opposing players, default), the offense side (points your players' team scores), or both")
+    ap.add_argument("--focus", metavar="TEAMS", help="extra teams to add to every position's views, e.g. SF,DET (as defenses, offenses, or both, following --view)")
+    ap.add_argument("--focus-defense", metavar="TEAMS", help="extra DEFENSES to chart (points allowed), whatever --view is, e.g. PHI,DAL")
+    ap.add_argument("--focus-offense", metavar="TEAMS", help="extra OFFENSES to chart (points scored), whatever --view is, e.g. SF,DET")
     ap.add_argument("--zoom", metavar="TEAMS:POS", help="add a zoomed-in chart with every opponent's logo, e.g. DET,SF:WR")
     ap.add_argument("--logos", choices=["all", "extremes"], default="all",
                     help="distribution chart: a logo on every game (default) or only on each team's best and worst game")
@@ -1842,9 +1866,11 @@ def main() -> int:
         for p in problems:
             print("  note:", p)
         week = upcoming_week(sched)
-        rows = my_matchups(mine, sched, week, a.view) if mine else []
-        extra = [t.strip().upper() for t in (a.focus or "").split(",") if t.strip()]
-        focus = focus_teams(rows, extra, positions)
+        split = lambda txt: [t.strip().upper() for t in (txt or "").split(",") if t.strip()]  # noqa: E731
+        rows = my_matchups(mine, sched, week) if mine else []
+        sections = build_sections(mine, sched, week, a.view,
+                                  split(a.focus_defense) + (split(a.focus) if a.view in ("defense", "both") else []),
+                                  split(a.focus_offense) + (split(a.focus) if a.view in ("offense", "both") else []), positions)
         zoom = None
         if a.zoom:
             zt, _, zp = a.zoom.partition(":")
@@ -1852,7 +1878,7 @@ def main() -> int:
             if zp.strip().upper() not in POSITIONS:
                 ap.error(f"--zoom expects TEAMS:POS with POS one of {', '.join(POSITIONS)}")
         try:
-            Path(a.views_html).write_text(views_document(weekly, sched, positions, rows, focus, a.view, week, zoom, a.logos == "all"), encoding="utf-8")
+            Path(a.views_html).write_text(views_document(weekly, sched, positions, rows, sections, week, zoom, a.logos == "all"), encoding="utf-8")
         except ImportError:
             print("The interactive page needs plotly: pip install plotly", file=sys.stderr)
             return 1
