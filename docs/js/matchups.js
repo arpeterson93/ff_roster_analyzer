@@ -380,7 +380,7 @@ function compareTableHtml(chosen, pos, data, mode) {
 // Distribution view for PA Compare: one row per team on a shared points axis - a dot per game, the
 // interquartile box, the median tick, the mean diamond, min-max whiskers - plus the league average as a
 // dotted vertical line. Hand-built SVG (scales to the card's width via viewBox), built for ~5 teams.
-function distributionSvg(rows, leagueAvg, nameOf, nextLabel = "Next") {
+function distributionSvg(rows, leagueAvg, nameOf, allLogos = false) {
   const quant = (sorted, q) => {
     const pos = (sorted.length - 1) * q;
     const lo = Math.floor(pos);
@@ -393,7 +393,6 @@ function distributionSvg(rows, leagueAvg, nameOf, nextLabel = "Next") {
   const logoUrl = (code) => `https://a.espncdn.com/i/teamlogos/nfl/500/${teamCode(code).toLowerCase()}.png`;
   const newestWeek = Math.max(0, ...rows.flatMap((r) => r.games.map((g) => Number(g.week))));
   const lastCx = W - 16 - side + 17, nextCx = W - 16 - 17;
-  const H = top + rowH * rows.length + axisH;
   const vals = rows.flatMap((r) => r.games.map((g) => g.points)).concat(leagueAvg !== null ? [leagueAvg] : []);
   // A severe outlier (past the pooled Tukey fence, Q3 + 1.5 x IQR) must not stretch the whole axis: the
   // scale stops at the largest ordinary value and outliers sit in a marked "break" zone at the right edge,
@@ -413,6 +412,25 @@ function distributionSvg(rows, leagueAvg, nameOf, nextLabel = "Next") {
   const x = (v) => (v > hi ? xOut : left + ((v - lo) / (hi - lo)) * (plotR - left));
   const ticks = [];
   for (let v = lo; v <= hi + 1e-9; v += step) ticks.push(v);
+  // Every-game logo mode: logos whose scores are close stack into lanes (centre first, then alternating
+  // above / below) and a row grows to fit its stack, so no logo hides another.
+  const logoR = 11, laneH = 24, laneOrder = [0, 1, -1, 2, -2];
+  const lanesOf = rows.map((r) => {
+    const m = new Map();
+    if (!allLogos) return m;
+    const lastX = {};
+    r.games.slice().sort((a, b) => a.points - b.points).forEach((g) => {
+      const gx = x(g.points);
+      let ln = laneOrder.find((l) => lastX[l] === undefined || gx - lastX[l] >= logoR * 2 + 1);
+      if (ln === undefined) ln = laneOrder.reduce((a, b) => ((lastX[a] ?? -1e9) <= (lastX[b] ?? -1e9) ? a : b));
+      lastX[ln] = gx;
+      m.set(g, ln);
+    });
+    return m;
+  });
+  const rowHs = lanesOf.map((m) => (allLogos ? Math.max(rowH, laneH * (2 * Math.max(0, ...[...m.values()].map(Math.abs)) + 1) + 14) : rowH));
+  const cys = rowHs.map((h, i) => top + rowHs.slice(0, i).reduce((a, b) => a + b, 0) + h / 2);
+  const H = top + rowHs.reduce((a, b) => a + b, 0) + axisH;
   let out = `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Distribution of points per game" style="display:block;max-width:${W * 1.4}px;font-size:11px">`;
   ticks.forEach((v) => {
     out += `<line x1="${x(v)}" x2="${x(v)}" y1="${top - 8}" y2="${H - axisH + 4}" style="stroke:var(--border)" stroke-width="1"/>`;
@@ -425,7 +443,7 @@ function distributionSvg(rows, leagueAvg, nameOf, nextLabel = "Next") {
   }
   out += `<text x="${(left + plotR) / 2}" y="${H - 4}" text-anchor="middle" style="fill:var(--ink-700)">Fantasy points per game</text>`;
   rows.forEach((r, i) => {
-    const cy = top + rowH * i + rowH / 2;
+    const cy = cys[i];
     const sorted = r.games.map((g) => g.points).sort((a, b) => a - b);
     out += `<text x="${left - 8}" y="${cy + 4}" text-anchor="end" font-weight="700" style="fill:${r.color}">${escapeHtml(nameOf(r.team))}</text>`;
     const colText = (cx, label, title) => `<text x="${cx}" y="${cy + 4}" text-anchor="middle" font-size="10" style="fill:var(--ink-700)"><title>${title}</title>${label}</text>`;
@@ -459,7 +477,8 @@ function distributionSvg(rows, leagueAvg, nameOf, nextLabel = "Next") {
     const latestWeek = Math.max(...r.games.map((g) => Number(g.week)));  // the team's most recent game gets a star
     order.forEach(({ g }, n) => {
       let dy = ((n % 3) - 1) * 7;
-      if (g.points > hi) {
+      if (allLogos && lanesOf[i].has(g)) dy = lanesOf[i].get(g) * laneH;
+      else if (g.points > hi) {
         dy = (outSeen - (nOut - 1) / 2) * (nOut > 3 ? 14 : 22);
         outSeen += 1;
       }
@@ -469,8 +488,9 @@ function distributionSvg(rows, leagueAvg, nameOf, nextLabel = "Next") {
         return `<polygon points="${pts}" fill="${r.color}" stroke="var(--card)" stroke-width="1.2" stroke-linejoin="round"/>`;
       };
       const isLatest = Number(g.week) === latestWeek;
-      if (g === extremes.hi || g === extremes.lo) {
-        // The team's best and worst game wear the opposing NFL team's logo instead of a dot.
+      const isLogo = allLogos ? !!g.opp : g === extremes.hi || g === extremes.lo;
+      if (isLogo) {
+        // The team's best and worst game (every game, in "Every game" mode) wear the opposing NFL team's logo instead of a dot.
         const lx = x(g.points), ly = cy + dy, R = 11;
         logos += `<g>${tip}<circle cx="${lx}" cy="${ly}" r="${R}" fill="var(--card)" stroke="${r.color}" stroke-width="1.8"/><image href="https://a.espncdn.com/i/teamlogos/nfl/500/${teamCode(g.opp).toLowerCase()}.png" x="${lx - 8.5}" y="${ly - 8.5}" width="17" height="17" preserveAspectRatio="xMidYMid meet"/>${isLatest ? starAt(lx + R - 1, ly - R + 1, true) : ""}</g>`;
       } else if (isLatest) {
@@ -478,16 +498,71 @@ function distributionSvg(rows, leagueAvg, nameOf, nextLabel = "Next") {
       } else {
         out += `<circle cx="${x(g.points)}" cy="${cy + dy}" r="3.2" fill="${r.color}" stroke="var(--card)" stroke-width="1">${tip}</circle>`;
       }
-      if (g.points > hi) out += `<text x="${x(g.points)}" y="${cy + dy - (g === extremes.hi || g === extremes.lo ? 14 : 8)}" text-anchor="middle" font-size="10" style="fill:var(--ink-700);stroke:var(--card);stroke-width:3px;paint-order:stroke">${fmt(g.points, 1)}</text>`;
+      if (g.points > hi) {
+        const lblStyle = 'font-size="10" style="fill:var(--ink-700);stroke:var(--card);stroke-width:3px;paint-order:stroke"';
+        // Every-game mode puts the true value to the left of the logo (the break zone squeezes the axis).
+        out += allLogos
+          ? `<text x="${x(g.points) - logoR - 4}" y="${cy + dy + 3}" text-anchor="end" ${lblStyle}>${fmt(g.points, 1)}</text>`
+          : `<text x="${x(g.points)}" y="${cy + dy - (isLogo ? 14 : 8)}" text-anchor="middle" ${lblStyle}>${fmt(g.points, 1)}</text>`;
+      }
     });
     out += logos;
     out += `<path d="M${x(mean)} ${cy - 7} l6 7 l-6 7 l-6 -7 z" fill="var(--card)" stroke="${r.color}" stroke-width="1.8"><title>Mean ${fmt(mean, 1)} &middot; Median ${fmt(med, 1)} &middot; middle half ${fmt(q1, 1)}-${fmt(q3, 1)}</title></path>`;
   });
-  out += `<text x="${lastCx}" y="${top - 11}" text-anchor="middle" font-weight="700" style="fill:var(--ink-900)">Last</text><text x="${nextCx}" y="${top - 11}" text-anchor="middle" font-weight="700" style="fill:var(--ink-900)">${nextLabel}</text>`;
+  out += `<text x="${lastCx}" y="${top - 11}" text-anchor="middle" font-weight="700" style="fill:var(--ink-900)">Last</text><text x="${nextCx}" y="${top - 11}" text-anchor="middle" font-weight="700" style="fill:var(--ink-900)">Next</text>`;
   if (leagueAvg !== null) {
     out += `<line x1="${x(leagueAvg)}" x2="${x(leagueAvg)}" y1="${top - 8}" y2="${H - axisH + 4}" style="stroke:var(--ink-900)" stroke-width="1.2" stroke-dasharray="2 4"/>`;
     out += `<text x="${x(leagueAvg)}" y="${top - 11}" text-anchor="middle" style="fill:var(--ink-900)">League avg ${fmt(leagueAvg, 1)}</text>`;
   }
+  return out + "</svg>";
+}
+
+// Zoom view for PA Compare: one panel per team (a few at a time) - points each week as a line with the
+// opponent's logo on every game, against what that opponent usually produces (dashed gray). The faded logo
+// past the last game is the upcoming opponent, drawn at what it normally produces. Hand-built SVG.
+function zoomSvg(rows, nameOf) {
+  const W = 680, left = 44, right = 22, ph = 170, gapY = 40, topPad = 30, axisPad = 16;
+  const logoUrl = (code) => `https://a.espncdn.com/i/teamlogos/nfl/500/${teamCode(code).toLowerCase()}.png`;
+  const R = 11;
+  const nums = rows.flatMap((r) => r.games.flatMap((g) => [g.points, g.exp]).concat([r.nextExp])).filter((v) => v !== null && v !== undefined);
+  const yMin = Math.min(0, Math.floor(Math.min(...nums) / 10) * 10);
+  const yMaxRaw = Math.max(...nums);
+  const step = yMaxRaw - yMin > 60 ? 20 : 10;
+  const yMax = Math.ceil((yMaxRaw + 1) / step) * step;
+  const weeks = rows.flatMap((r) => r.games.map((g) => Number(g.week)));
+  const wkLo = Math.min(...weeks);
+  const wkHi = Math.max(...weeks, ...rows.map((r) => (r.next ? Number(r.nextWeek) : 0)));
+  const x = (w) => left + ((w - wkLo + 0.7) / (wkHi - wkLo + 1.4)) * (W - left - right);
+  const panelH = ph + gapY + axisPad;
+  const H = topPad + rows.length * panelH;
+  let out = `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Points per week with the opponent's logo on every game" style="display:block;max-width:${W * 1.4}px;font-size:11px">`;
+  out += `<text x="${left}" y="14" style="fill:var(--ink-700)" font-size="10.5">Line = points each week &middot; dashed gray = what that opponent usually produces elsewhere &middot; faded logo = upcoming opponent</text>`;
+  rows.forEach((r, i) => {
+    const top = topPad + i * panelH + 18;
+    const y = (v) => top + ph - ((v - yMin) / (yMax - yMin)) * ph;
+    out += `<text x="${left}" y="${top - 6}" font-weight="700" font-size="13" style="fill:${r.color}">${escapeHtml(nameOf(r.team))}</text>`;
+    for (let v = yMin; v <= yMax + 1e-9; v += step) {
+      out += `<line x1="${left}" x2="${W - right}" y1="${y(v)}" y2="${y(v)}" style="stroke:var(--border)" stroke-width="1"/>`;
+      out += `<text x="${left - 6}" y="${y(v) + 4}" text-anchor="end" style="fill:var(--ink-700)">${v}</text>`;
+    }
+    for (let w = wkLo; w <= wkHi; w += 1) out += `<text x="${x(w)}" y="${top + ph + 14}" text-anchor="middle" font-size="9.5" style="fill:var(--ink-700)">${w}</text>`;
+    const gs = r.games.slice().sort((a, b) => Number(a.week) - Number(b.week));
+    const exp = gs.filter((g) => g.exp !== null && g.exp !== undefined);
+    if (exp.length) {
+      out += `<polyline fill="none" stroke="#6b7280" stroke-width="1.8" stroke-dasharray="5 4" points="${exp.map((g) => `${x(Number(g.week))},${y(g.exp)}`).join(" ")}"/>`;
+      exp.forEach((g) => { out += `<rect x="${x(Number(g.week)) - 2.5}" y="${y(g.exp) - 2.5}" width="5" height="5" fill="#6b7280"/>`; });
+    }
+    out += `<polyline fill="none" stroke="${r.color}" stroke-width="2.4" stroke-linejoin="round" points="${gs.map((g) => `${x(Number(g.week))},${y(g.points)}`).join(" ")}"/>`;
+    gs.forEach((g) => {
+      const cx = x(Number(g.week)), cy = y(g.points);
+      const diff = g.exp !== null && g.exp !== undefined ? ` (opponent usually ${fmt(g.exp, 1)}, ${g.points - g.exp >= 0 ? "+" : ""}${fmt(g.points - g.exp, 1)})` : "";
+      out += `<g><title>Wk ${g.week}${g.opp ? " vs " + escapeHtml(nameOf(g.opp)) : ""}: ${fmt(g.points, 1)}${diff}</title><circle cx="${cx}" cy="${cy}" r="${R}" fill="var(--card)" stroke="${r.color}" stroke-width="2"/>${g.opp ? `<image href="${logoUrl(g.opp)}" x="${cx - 8.5}" y="${cy - 8.5}" width="17" height="17" preserveAspectRatio="xMidYMid meet"/>` : ""}</g>`;
+    });
+    if (r.next && r.nextExp !== null && r.nextExp !== undefined) {
+      const cx = x(Number(r.nextWeek)), cy = y(r.nextExp);
+      out += `<g opacity="0.6"><title>Wk ${r.nextWeek} vs ${escapeHtml(nameOf(r.next))} (upcoming): they normally produce ${fmt(r.nextExp, 1)}</title><circle cx="${cx}" cy="${cy}" r="${R}" fill="var(--card)" stroke="${r.color}" stroke-width="1.4"/><image href="${logoUrl(r.next)}" x="${cx - 8.5}" y="${cy - 8.5}" width="17" height="17" preserveAspectRatio="xMidYMid meet"/></g>`;
+    }
+  });
   return out + "</svg>";
 }
 
@@ -760,6 +835,11 @@ export function renderMatchups(container, data) {
           <span class="filter-group" id="matchups-cstyle-group"><label class="filter-label">Chart</label><select id="matchups-cstyle" title="Weekly line or distribution of points allowed">
             <option value="weekly">By week</option>
             <option value="dist">Distribution</option>
+            <option value="zoom">Zoom (logo per game)</option>
+          </select></span>
+          <span class="filter-group" id="matchups-logos-group"><label class="filter-label">Logos</label><select id="matchups-logos" title="Distribution chart: how many games wear the opponent's logo">
+            <option value="extremes">Best &amp; worst game</option>
+            <option value="all">Every game</option>
           </select></span>
           <span class="filter-group"><label class="filter-label">Side</label><select id="matchups-chart-mode" title="Which side of the matchup to chart">
             <option value="defense">Defense: points allowed</option>
@@ -828,6 +908,8 @@ export function renderMatchups(container, data) {
   const teamGroup = container.querySelector("#matchups-team-group");
   const cstyleSelect = container.querySelector("#matchups-cstyle");
   const cstyleGroup = container.querySelector("#matchups-cstyle-group");
+  const logosSelect = container.querySelector("#matchups-logos");
+  const logosGroup = container.querySelector("#matchups-logos-group");
   const compareTeams = new Set(); // teams toggled onto the PA Compare chart
   let comparePresetKey = null; // position|side the current selection was last preset for
   let pendingChartTeam = null; // set by a table row's chart icon, consumed by the next chart draw
@@ -853,6 +935,7 @@ export function renderMatchups(container, data) {
     teamWrap.hidden = view !== "chart" && view !== "compare";
     teamGroup.hidden = view === "compare";
     cstyleGroup.hidden = view !== "compare";
+    logosGroup.hidden = view !== "compare" || cstyleSelect.value !== "dist";
     schedWrap.hidden = view !== "schedule";
     basisWrap.hidden = view !== "position";
     typeWrap.hidden = view !== "position";
@@ -869,12 +952,16 @@ export function renderMatchups(container, data) {
       }
       [...compareTeams].forEach((t) => { if (!teams.includes(t)) compareTeams.delete(t); });
       const chosen = teams.filter((t) => compareTeams.has(t));
+      const style = cstyleSelect.value;
+      const isSvgStyle = style === "dist" || style === "zoom";
       help.textContent =
         (mode === "offense"
           ? "Points each team's position group scored each week"
           : "Points each defense allowed each week at the position") +
-        (cstyleSelect.value === "dist"
-          ? ". One row per team: each dot is a game (the star is the most recent one; the logo marks the best and worst game, against that team), the box is the middle half of games, the thick tick the median, the diamond the mean, the thin line min to max. Rows are ordered by median, most points first. Hover a dot for the week and opponent. Tap teams to add or remove them; the dotted line is the league average per team-week."
+        (style === "zoom"
+          ? ". One panel per team (the first five picked): points each week with the opponent's logo on every game, against what that opponent usually produces elsewhere (dashed gray). The faded logo is the upcoming opponent, drawn at what it normally produces. Hover a logo for the numbers. Tap teams to add or remove them."
+          : style === "dist"
+          ? ". One row per team: each dot is a game (the star is the most recent one; " + (logosSelect.value === "all" ? "every game is the opponent's logo, and close scores stack so none hide each other" : "the logo marks the best and worst game, against that team") + "), the box is the middle half of games, the thick tick the median, the diamond the mean, the thin line min to max. Rows are ordered by median, most points first. Hover a dot for the week and opponent. Tap teams to add or remove them; the dotted line is the league average per team-week."
           : ". Starts with " + (mode === "offense" ? "the teams your players belong to" : "the defenses your players face this week") + " at the position; tap teams to add or remove them. The dotted line is the league average per team-week.") +
         (pos === "DST" ? (mode === "offense" ? " For DST the team shown is the defense." : " For DST the team shown is the offense.") : "");
       const cs = getComputedStyle(document.documentElement);
@@ -884,7 +971,7 @@ export function renderMatchups(container, data) {
       // Weekly lines can sit on top of each other, so look-alike teams get primary/secondary combos. The
       // distribution view gives every team its own row, so each keeps its primary color.
       const cardBg = cs.getPropertyValue("--card");
-      const colorMap = cstyleSelect.value === "dist"
+      const colorMap = isSvgStyle
         ? new Map(chosen.map((t) => [t, chartTeamColor(t, cardBg)]))
         : assignTeamColors(chosen, cardBg);
       const chips = teams
@@ -895,14 +982,14 @@ export function renderMatchups(container, data) {
         })
         .join("");
       let distHtml = "";
-      if (cstyleSelect.value === "dist") {
+      if (isSvgStyle) {
         const rows = chosen.map((t) => {
           const sr = chartSeriesFor(t, pos, data, mode);
-          const games = sr.weeks.map((w, i) => ({ week: w, opp: sr.opponents[i], points: sr.points[i] })).filter((g) => g.points !== null && g.points !== undefined);
+          const games = sr.weeks.map((w, i) => ({ week: w, opp: sr.opponents[i], points: sr.points[i], exp: sr.oppAvg[i] })).filter((g) => g.points !== null && g.points !== undefined);
           // Upcoming opponent: this week's entry (it has an opponent but no points yet); none = bye.
           const cwk = Number(data.meta?.current_week);
           const ni = sr.weeks.findIndex((w, i) => Number(w) === cwk && (sr.points[i] === null || sr.points[i] === undefined));
-          return { team: t, color: colorMap.get(t), games, next: ni >= 0 ? sr.opponents[ni] : null };
+          return { team: t, color: colorMap.get(t), games, next: ni >= 0 ? sr.opponents[ni] : null, nextWeek: ni >= 0 ? sr.weeks[ni] : null, nextExp: ni >= 0 ? sr.oppAvg[ni] : null };
         });
         // Most points first (by median): the softest defenses / hottest offenses sit at the top.
         const med = (r) => {
@@ -911,10 +998,12 @@ export function renderMatchups(container, data) {
         };
         rows.sort((a, b) => med(b) - med(a));
         distHtml = rows.length
-          ? distributionSvg(rows, chartSeriesFor("", pos, data, mode).leagueAvg, teamCode)
+          ? (style === "zoom"
+            ? zoomSvg(rows.filter((r) => r.games.length).slice(0, 5), teamCode)
+            : distributionSvg(rows, chartSeriesFor("", pos, data, mode).leagueAvg, teamCode, logosSelect.value === "all"))
           : `<p class="muted small">Pick one or more teams above.</p>`;
       }
-      wrap.innerHTML = `<div class="player-picker">${chips}</div>${cstyleSelect.value === "dist" ? distHtml : `<div class="matchups-chart" style="position:relative;height:320px"><canvas id="matchups-chart-canvas"></canvas></div>`}${compareTableHtml(chosen, pos, data, mode)}`;
+      wrap.innerHTML = `<div class="player-picker">${chips}</div>${isSvgStyle ? distHtml : `<div class="matchups-chart" style="position:relative;height:320px"><canvas id="matchups-chart-canvas"></canvas></div>`}${compareTableHtml(chosen, pos, data, mode)}`;
       wrap.querySelectorAll("[data-compare-team]").forEach((b) =>
         b.addEventListener("click", () => {
           const t = b.dataset.compareTeam;
@@ -1132,6 +1221,7 @@ export function renderMatchups(container, data) {
   teamSelect.addEventListener("change", draw);
   chartModeSelect.addEventListener("change", draw);
   cstyleSelect.addEventListener("change", draw);
+  logosSelect.addEventListener("change", draw);
   windowSelect.addEventListener("change", draw);
   schedPosSelect.addEventListener("change", draw);
   metricSelect.addEventListener("change", draw);
