@@ -121,7 +121,7 @@ def main() -> None:
                     n_teams = page.locator("[data-compare-team].selected").count()
                     title = f"{POS_NAME.get(pos, pos)}: Fantasy points allowed by defense" + (f", {pos_label}" if pos_label else "")
                     prefix = (pos_label.lower().replace(" ", "-") + "_") if pos_label else ""
-                    key = "Ordered by median. Each dot is a game, star = most recent game. Box = middle half of games, thick line = median, diamond = mean, dotted line = league average."
+                    key = "Ordered by median. Each dot is a game, star = most recent game, logo on a dot = best and worst game (the opponent). Right: opponent in the starred game, and this week's opponent. Box = middle half of games, thick line = median, diamond = mean, dotted line = league average."
                     page.evaluate(
                         """([title, key]) => {
                           document.getElementById('shot')?.remove();
@@ -138,6 +138,12 @@ def main() -> None:
                     )
                     dest = out / f"{prefix}{pos.lower()}.png"
                     page.mouse.move(0, 0)  # the last chip click leaves the pointer hovering something
+                    # Team logos (best/worst game) are remote images: make sure they have loaded before the shot.
+                    page.evaluate(
+                        """() => Promise.all([...new Set([...document.querySelectorAll('#shot image')].map(i => i.getAttribute('href')))]
+                          .map(src => new Promise(res => { const im = new Image(); im.onload = im.onerror = res; im.src = src; })))"""
+                    )
+                    page.wait_for_timeout(400)
                     page.locator("#shot").screenshot(path=str(dest))
                     print(f"{dest.name}: {n_teams} teams")
                     # The sorted table under the chart, as its own card. The matchup column is folded into the

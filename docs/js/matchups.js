@@ -380,13 +380,19 @@ function compareTableHtml(chosen, pos, data, mode) {
 // Distribution view for PA Compare: one row per team on a shared points axis - a dot per game, the
 // interquartile box, the median tick, the mean diamond, min-max whiskers - plus the league average as a
 // dotted vertical line. Hand-built SVG (scales to the card's width via viewBox), built for ~5 teams.
-function distributionSvg(rows, leagueAvg, nameOf) {
+function distributionSvg(rows, leagueAvg, nameOf, nextLabel = "Next") {
   const quant = (sorted, q) => {
     const pos = (sorted.length - 1) * q;
     const lo = Math.floor(pos);
     return sorted[lo] + (sorted[Math.min(lo + 1, sorted.length - 1)] - sorted[lo]) * (pos - lo);
   };
-  const W = 680, left = 52, right = 16, top = 22, rowH = 54, axisH = 34;
+  // Two logo columns at the right edge: the opponent in each team's most recent game (the star) and the
+  // upcoming one. `side` is the room they take.
+  const side = 64;
+  const W = 680, left = 52, right = 16 + side, top = 22, rowH = 54, axisH = 34;
+  const logoUrl = (code) => `https://a.espncdn.com/i/teamlogos/nfl/500/${teamCode(code).toLowerCase()}.png`;
+  const newestWeek = Math.max(0, ...rows.flatMap((r) => r.games.map((g) => Number(g.week))));
+  const lastCx = W - 16 - side + 17, nextCx = W - 16 - 17;
   const H = top + rowH * rows.length + axisH;
   const vals = rows.flatMap((r) => r.games.map((g) => g.points)).concat(leagueAvg !== null ? [leagueAvg] : []);
   // A severe outlier (past the pooled Tukey fence, Q3 + 1.5 x IQR) must not stretch the whole axis: the
@@ -422,6 +428,16 @@ function distributionSvg(rows, leagueAvg, nameOf) {
     const cy = top + rowH * i + rowH / 2;
     const sorted = r.games.map((g) => g.points).sort((a, b) => a - b);
     out += `<text x="${left - 8}" y="${cy + 4}" text-anchor="end" font-weight="700" style="fill:${r.color}">${escapeHtml(nameOf(r.team))}</text>`;
+    const colText = (cx, label, title) => `<text x="${cx}" y="${cy + 4}" text-anchor="middle" font-size="10" style="fill:var(--ink-700)"><title>${title}</title>${label}</text>`;
+    const lastG = r.games.length ? r.games.reduce((a, b) => (Number(b.week) > Number(a.week) ? b : a)) : null;
+    if (lastG && lastG.opp) {
+      // The week is only spelled out for a team whose last game is older than everyone else's (a bye).
+      const stale = Number(lastG.week) < newestWeek;
+      out += `<image href="${logoUrl(lastG.opp)}" x="${lastCx - 12}" y="${cy - (stale ? 15 : 12)}" width="24" height="24" preserveAspectRatio="xMidYMid meet"><title>Most recent game (the star): Wk ${lastG.week} vs ${escapeHtml(nameOf(lastG.opp))}</title></image>`;
+      if (stale) out += `<text x="${lastCx}" y="${cy + 21}" text-anchor="middle" font-size="9" style="fill:var(--ink-700)">Wk ${lastG.week}</text>`;
+    } else out += colText(lastCx, "-", "No games yet");
+    if (r.next) out += `<image href="${logoUrl(r.next)}" x="${nextCx - 12}" y="${cy - 12}" width="24" height="24" preserveAspectRatio="xMidYMid meet"><title>Upcoming: vs ${escapeHtml(nameOf(r.next))}</title></image>`;
+    else out += colText(nextCx, "BYE", "No game this week");
     if (!sorted.length) return;
     const q1 = quant(sorted, 0.25), med = quant(sorted, 0.5), q3 = quant(sorted, 0.75);
     const mean = sorted.reduce((a, b) => a + b, 0) / sorted.length;
@@ -434,6 +450,12 @@ function distributionSvg(rows, leagueAvg, nameOf) {
     // instead of using the 3-step pattern, which put their labels on top of each other.
     const nOut = order.filter(({ g }) => g.points > hi).length;
     let outSeen = 0;
+    let logos = "";  // drawn after the dots so a logo is never hidden under a neighbor
+    // Best and worst game (first one on a tie) that has an opponent to show a logo for.
+    const withOpp = r.games.filter((g) => g.opp);
+    const extremes = withOpp.length
+      ? { hi: withOpp.reduce((a, b) => (b.points > a.points ? b : a)), lo: withOpp.reduce((a, b) => (b.points < a.points ? b : a)) }
+      : {};
     const latestWeek = Math.max(...r.games.map((g) => Number(g.week)));  // the team's most recent game gets a star
     order.forEach(({ g }, n) => {
       let dy = ((n % 3) - 1) * 7;
@@ -442,17 +464,26 @@ function distributionSvg(rows, leagueAvg, nameOf) {
         outSeen += 1;
       }
       const tip = `<title>Wk ${g.week}${g.opp ? " vs " + escapeHtml(nameOf(g.opp)) : ""}: ${fmt(g.points, 1)}${Number(g.week) === latestWeek ? " (most recent)" : ""}</title>`;
-      if (Number(g.week) === latestWeek) {
-        const sx = x(g.points), sy = cy + dy;
-        const pts = Array.from({ length: 10 }, (_, k) => { const a = -Math.PI / 2 + (k * Math.PI) / 5, rad = k % 2 ? 3.1 : 7.2; return `${(sx + rad * Math.cos(a)).toFixed(1)},${(sy + rad * Math.sin(a)).toFixed(1)}`; }).join(" ");
-        out += `<polygon points="${pts}" fill="${r.color}" stroke="var(--card)" stroke-width="1.2" stroke-linejoin="round">${tip}</polygon>`;
+      const starAt = (sx, sy, big) => {
+        const pts = Array.from({ length: 10 }, (_, k) => { const a = -Math.PI / 2 + (k * Math.PI) / 5, rad = (k % 2 ? 3.1 : 7.2) * (big ? 0.8 : 1); return `${(sx + rad * Math.cos(a)).toFixed(1)},${(sy + rad * Math.sin(a)).toFixed(1)}`; }).join(" ");
+        return `<polygon points="${pts}" fill="${r.color}" stroke="var(--card)" stroke-width="1.2" stroke-linejoin="round"/>`;
+      };
+      const isLatest = Number(g.week) === latestWeek;
+      if (g === extremes.hi || g === extremes.lo) {
+        // The team's best and worst game wear the opposing NFL team's logo instead of a dot.
+        const lx = x(g.points), ly = cy + dy, R = 11;
+        logos += `<g>${tip}<circle cx="${lx}" cy="${ly}" r="${R}" fill="var(--card)" stroke="${r.color}" stroke-width="1.8"/><image href="https://a.espncdn.com/i/teamlogos/nfl/500/${teamCode(g.opp).toLowerCase()}.png" x="${lx - 8.5}" y="${ly - 8.5}" width="17" height="17" preserveAspectRatio="xMidYMid meet"/>${isLatest ? starAt(lx + R - 1, ly - R + 1, true) : ""}</g>`;
+      } else if (isLatest) {
+        out += `<g>${tip}${starAt(x(g.points), cy + dy, false)}</g>`;
       } else {
         out += `<circle cx="${x(g.points)}" cy="${cy + dy}" r="3.2" fill="${r.color}" stroke="var(--card)" stroke-width="1">${tip}</circle>`;
       }
-      if (g.points > hi) out += `<text x="${x(g.points)}" y="${cy + dy - 8}" text-anchor="middle" font-size="10" style="fill:var(--ink-700);stroke:var(--card);stroke-width:3px;paint-order:stroke">${fmt(g.points, 1)}</text>`;
+      if (g.points > hi) out += `<text x="${x(g.points)}" y="${cy + dy - (g === extremes.hi || g === extremes.lo ? 14 : 8)}" text-anchor="middle" font-size="10" style="fill:var(--ink-700);stroke:var(--card);stroke-width:3px;paint-order:stroke">${fmt(g.points, 1)}</text>`;
     });
+    out += logos;
     out += `<path d="M${x(mean)} ${cy - 7} l6 7 l-6 7 l-6 -7 z" fill="var(--card)" stroke="${r.color}" stroke-width="1.8"><title>Mean ${fmt(mean, 1)} &middot; Median ${fmt(med, 1)} &middot; middle half ${fmt(q1, 1)}-${fmt(q3, 1)}</title></path>`;
   });
+  out += `<text x="${lastCx}" y="${top - 11}" text-anchor="middle" font-weight="700" style="fill:var(--ink-900)">Last</text><text x="${nextCx}" y="${top - 11}" text-anchor="middle" font-weight="700" style="fill:var(--ink-900)">${nextLabel}</text>`;
   if (leagueAvg !== null) {
     out += `<line x1="${x(leagueAvg)}" x2="${x(leagueAvg)}" y1="${top - 8}" y2="${H - axisH + 4}" style="stroke:var(--ink-900)" stroke-width="1.2" stroke-dasharray="2 4"/>`;
     out += `<text x="${x(leagueAvg)}" y="${top - 11}" text-anchor="middle" style="fill:var(--ink-900)">League avg ${fmt(leagueAvg, 1)}</text>`;
@@ -843,7 +874,7 @@ export function renderMatchups(container, data) {
           ? "Points each team's position group scored each week"
           : "Points each defense allowed each week at the position") +
         (cstyleSelect.value === "dist"
-          ? ". One row per team: each dot is a game (the star is the most recent one), the box is the middle half of games, the thick tick the median, the diamond the mean, the thin line min to max. Rows are ordered by median, most points first. Hover a dot for the week and opponent. Tap teams to add or remove them; the dotted line is the league average per team-week."
+          ? ". One row per team: each dot is a game (the star is the most recent one; the logo marks the best and worst game, against that team), the box is the middle half of games, the thick tick the median, the diamond the mean, the thin line min to max. Rows are ordered by median, most points first. Hover a dot for the week and opponent. Tap teams to add or remove them; the dotted line is the league average per team-week."
           : ". Starts with " + (mode === "offense" ? "the teams your players belong to" : "the defenses your players face this week") + " at the position; tap teams to add or remove them. The dotted line is the league average per team-week.") +
         (pos === "DST" ? (mode === "offense" ? " For DST the team shown is the defense." : " For DST the team shown is the offense.") : "");
       const cs = getComputedStyle(document.documentElement);
@@ -868,7 +899,10 @@ export function renderMatchups(container, data) {
         const rows = chosen.map((t) => {
           const sr = chartSeriesFor(t, pos, data, mode);
           const games = sr.weeks.map((w, i) => ({ week: w, opp: sr.opponents[i], points: sr.points[i] })).filter((g) => g.points !== null && g.points !== undefined);
-          return { team: t, color: colorMap.get(t), games };
+          // Upcoming opponent: this week's entry (it has an opponent but no points yet); none = bye.
+          const cwk = Number(data.meta?.current_week);
+          const ni = sr.weeks.findIndex((w, i) => Number(w) === cwk && (sr.points[i] === null || sr.points[i] === undefined));
+          return { team: t, color: colorMap.get(t), games, next: ni >= 0 ? sr.opponents[ni] : null };
         });
         // Most points first (by median): the softest defenses / hottest offenses sit at the top.
         const med = (r) => {
