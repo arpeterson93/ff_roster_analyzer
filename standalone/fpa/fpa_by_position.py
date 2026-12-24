@@ -1302,23 +1302,38 @@ def focus_teams(rows: list[dict], extra: list[str] | None = None, positions: lis
     return out
 
 
+def resolve_extras(sched: pl.DataFrame, week: int | None, mode: str, defenses: list[str] | None = None,
+                   offenses: list[str] | None = None) -> tuple[list[str], list[str]]:
+    """Teams to add to the views, from two ways of naming them -> (teams, notes). In the defense view (points allowed)
+    a listed DEFENSE is charted as is, and a listed OFFENSE (a team your players are on) becomes the defense it faces
+    this week. The offense view is the mirror image. `notes` says who a team resolved to, or that it has a bye."""
+    games = matchups_for_week(sched, week)
+    direct, via = (defenses, offenses) if mode == "defense" else (offenses, defenses)
+    teams: list[str] = []
+    notes: list[str] = []
+    for t in direct or []:
+        if t not in teams:
+            teams.append(t)
+    for t in via or []:
+        opp, _ = games.get(t, (None, None))
+        if opp is None:
+            notes.append(f"{t} has no game in week {week}" + (" (bye)" if week else "") + ", so it was skipped.")
+        else:
+            notes.append(f"{t} {'offense' if mode == 'defense' else 'defense'} faces {opp} in week {week}, so {opp} was added.")
+            if opp not in teams:
+                teams.append(opp)
+    return teams, notes
+
+
 def build_sections(mine: list[dict], sched: pl.DataFrame, week: int | None, view: str = "defense",
                    extra_defenses: list[str] | None = None, extra_offenses: list[str] | None = None,
                    positions: list[str] | None = None) -> list[dict]:
-    """The views to show, as a list of {"mode", "rows", "focus"}. `view` is "defense", "offense" or "both": the side(s)
-    your players' teams are picked from. A side with extra teams listed (extra_defenses / extra_offenses) is shown
-    even if `view` doesn't include it, charting just those teams. With nothing picked, the one `view` side shows every
-    team (focus is empty then)."""
-    sections = []
-    for mode, extra in (("defense", extra_defenses or []), ("offense", extra_offenses or [])):
-        uses_players = view in (mode, "both") and bool(mine)
-        if not (uses_players or extra):
-            continue
-        rows = my_matchups(mine, sched, week, mode) if uses_players else []
-        sections.append({"mode": mode, "rows": rows, "focus": focus_teams(rows, extra, positions)})
-    if not sections:  # nothing picked: every team on the chosen side
-        sections.append({"mode": "offense" if view == "offense" else "defense", "rows": [], "focus": {}})
-    return sections
+    """The view to show, as a one-item list of {"mode", "rows", "focus", "notes"}. Teams come from your players, plus
+    the extras you name as defenses and/or offenses (see resolve_extras). With nothing picked, focus is empty and
+    the view charts every team."""
+    extra, notes = resolve_extras(sched, week, view, extra_defenses, extra_offenses)
+    rows = my_matchups(mine, sched, week, view) if mine else []
+    return [{"mode": view, "rows": rows, "focus": focus_teams(rows, extra, positions), "notes": notes}]
 
 
 def all_teams(weekly: pl.DataFrame, pos: str, mode: str = "defense") -> list[str]:
@@ -1779,11 +1794,11 @@ def main() -> int:
                     "narrows the views to the teams they face this week")
     ap.add_argument("--players-file", metavar="FILE", help="text file with your players, one per line")
     ap.add_argument("--roster-team", type=int, metavar="ID", help="read your players from this team id of the PUBLIC --league-id: the number after teamId= in your team's fantasy.espn.com address (use 0 to list the teams)")
-    ap.add_argument("--view", choices=["defense", "offense", "both"], default="defense",
-                    help="views from the defense side (points allowed to the opposing players, default), the offense side (points your players' team scores), or both")
-    ap.add_argument("--focus", metavar="TEAMS", help="extra teams to add to every position's views, e.g. SF,DET (as defenses, offenses, or both, following --view)")
-    ap.add_argument("--focus-defense", metavar="TEAMS", help="extra DEFENSES to chart (points allowed), whatever --view is, e.g. PHI,DAL")
-    ap.add_argument("--focus-offense", metavar="TEAMS", help="extra OFFENSES to chart (points scored), whatever --view is, e.g. SF,DET")
+    ap.add_argument("--view", choices=["defense", "offense"], default="defense",
+                    help="views from the defense side (points allowed to the opposing players, default) or the offense side (points your players' team scores)")
+    ap.add_argument("--focus", metavar="TEAMS", help="extra teams to add to every position's views, e.g. SF,DET (read as defenses in the defense view, offenses in the offense view)")
+    ap.add_argument("--focus-defense", metavar="TEAMS", help="extra DEFENSES by name, e.g. PHI,DAL (in the offense view each becomes the offense it faces this week)")
+    ap.add_argument("--focus-offense", metavar="TEAMS", help="extra OFFENSES by name (teams your players are on), e.g. SF,DET: in the defense view each becomes the defense it faces this week")
     ap.add_argument("--zoom", metavar="TEAMS:POS", help="add a zoomed-in chart with every opponent's logo, e.g. DET,SF:WR")
     ap.add_argument("--logos", choices=["all", "extremes"], default="all",
                     help="distribution chart: a logo on every game (default) or only on each team's best and worst game")
@@ -1869,8 +1884,10 @@ def main() -> int:
         split = lambda txt: [t.strip().upper() for t in (txt or "").split(",") if t.strip()]  # noqa: E731
         rows = my_matchups(mine, sched, week) if mine else []
         sections = build_sections(mine, sched, week, a.view,
-                                  split(a.focus_defense) + (split(a.focus) if a.view in ("defense", "both") else []),
-                                  split(a.focus_offense) + (split(a.focus) if a.view in ("offense", "both") else []), positions)
+                                  split(a.focus_defense) + (split(a.focus) if a.view == "defense" else []),
+                                  split(a.focus_offense) + (split(a.focus) if a.view == "offense" else []), positions)
+        for note in sections[0]["notes"]:
+            print("  note:", note)
         zoom = None
         if a.zoom:
             zt, _, zp = a.zoom.partition(":")

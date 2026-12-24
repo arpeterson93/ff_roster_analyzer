@@ -32,9 +32,9 @@ python fpa_by_position.py
 | `--out results` | Write `fpa_summary.csv` / `fpa_weekly.csv` (and the chart) to `./results` |
 | `--my-players "Josh Allen; Saquon Barkley; Eagles D/ST"` | Your players (or `--players-file players.txt`, one per line): narrows the interactive views to the teams they face this week |
 | `--league-id 123456 --roster-team 4` | Read your players from team 4 of a **public** ESPN league (`--roster-team 0` lists the team ids) |
-| `--view offense` / `both` | Interactive views from the offense side (points your players' teams score) instead of the defense they face, or both one after the other |
-| `--focus SF,DET` | Add teams by hand to every position's views (read as defenses or offenses to match `--view`) |
-| `--focus-defense PHI,DAL` / `--focus-offense SF,DET` | Add extra **defenses** (points allowed) and/or **offenses** (points scored), whatever `--view` is; a side with extras listed gets its own charts |
+| `--view offense` | Interactive views from the offense side (points your players' teams score) instead of the defense they face |
+| `--focus SF,DET` | Add teams by hand to every position's views (read as defenses in the default view) |
+| `--focus-defense PHI,DAL` / `--focus-offense SF,DET` | Name the extra teams as **defenses** (charted directly) or as **offenses** (teams your players are on: each becomes the defense it faces this week) |
 | `--zoom DET,SF:WR` | Add a zoomed-in chart with every opponent's logo |
 | `--logos all` / `extremes` | Distribution chart: a logo on every game (default), or only on each team's best and worst game (more compact) |
 | `--views-html views.html` | Write the interactive page (needs `pip install plotly`) |

@@ -135,9 +135,14 @@ Two ways to give it your players (or use both):
 1. **Paste them** in the next cell, one per line. A defense is written like `Eagles D/ST`. Spelling doesn't have to be perfect; anything it can't read is listed for you.
 2. **Read a public ESPN league**: set `ROSTER_SOURCE` below, plus the league ID and your team's number. Private leagues can't be read (the notebook never asks for a login), so paste your players instead.
 
-**View**: *defense: points allowed* looks at the defense each of your players faces (the usual start/sit question). *offense: points scored* looks at your players' own teams instead. *both* shows the two, one after the other.
+**View**: *defense: points allowed* looks at the defense each of your players faces (the usual start/sit question). *offense: points scored* looks at your players' own teams instead.
 
-You can also add teams by hand, with or without any players listed. There are **two boxes**, because a defense and an offense are different charts: `EXTRA_DEFENSES` takes defenses to chart for points allowed (for example `PHI, DAL`), and `EXTRA_OFFENSES` takes offenses to chart for points scored (for example `SF, DET`). Fill in either one, or both, whatever the View is set to.
+### Adding teams by hand (the two `EXTRA_` boxes)
+You can add teams yourself, with or without any players listed. The charts always show **fantasy points allowed by the defense**; the two boxes are just two ways of naming the defenses you want to see:
+- **`EXTRA_DEFENSES`**: type the **defenses** themselves. `PHI, DAL` charts the Eagles' and Cowboys' defenses.
+- **`EXTRA_OFFENSES`**: type the **offenses** instead, meaning the NFL teams your players are on. `SF, DET` means "I have a 49er and a Lion; show me the defenses they play this week", and the notebook adds each team's opponent (for week 16 that was KC and NYG). Handy when you know your players but not who they face.
+
+Use either box or both, and use the standard team abbreviations (`KC`, `LA` for the Rams, `SF`...). A short note under the cell lists who each offense turned into, or says the team is on a bye. (If you pick the *offense* view above, the boxes swap roles.)
 
 **Where do I find my ESPN IDs?** Open your league on fantasy.espn.com and look at the address bar:
 - **League ID**: `fantasy.espn.com/football/league?leagueId=`**`123456`** (the number after `leagueId=`).
@@ -156,14 +161,14 @@ MY_PLAYERS = """
 '''),
     code('''
 #@title 5. Your players this week
-VIEW = "defense: points allowed" #@param ["defense: points allowed", "offense: points scored", "both"]
+VIEW = "defense: points allowed" #@param ["defense: points allowed", "offense: points scored"]
 ROSTER_SOURCE = "paste my players above" #@param ["paste my players above", "also read my public ESPN league"]
 ROSTER_LEAGUE_ID = 0 #@param {type:"integer"}  # the number after leagueId= in your ESPN league address
 ROSTER_TEAM_ID = 0 #@param {type:"integer"}  # the number after teamId= when you open your team; 0 = list the teams
-EXTRA_DEFENSES = "" #@param {type:"string"}  # defenses to add (points allowed), e.g. PHI, DAL
-EXTRA_OFFENSES = "" #@param {type:"string"}  # offenses to add (points scored), e.g. SF, DET
+EXTRA_DEFENSES = "" #@param {type:"string"}  # defenses to chart, e.g. PHI, DAL
+EXTRA_OFFENSES = "" #@param {type:"string"}  # offenses (your players' teams): adds the defense each faces this week, e.g. SF, DET
 
-view = "both" if VIEW == "both" else "offense" if VIEW.startswith("offense") else "defense"
+view = "offense" if VIEW.startswith("offense") else "defense"
 names = parse_player_list("\\n".join(l for l in MY_PLAYERS.splitlines() if not l.strip().startswith("#")))
 if ROSTER_SOURCE.startswith("also"):
     if not ROSTER_LEAGUE_ID:
@@ -180,6 +185,8 @@ if week is None:
 split = lambda txt: [t.strip().upper() for t in txt.split(",") if t.strip()]
 mine_rows = my_matchups(mine, sched, week) if mine else []
 sections = build_sections(mine, sched, week, view, split(EXTRA_DEFENSES), split(EXTRA_OFFENSES), positions)
+for note in sections[0]["notes"]:
+    print("  note:", note)
 if mine_rows:
     display(HTML(my_players_html(mine_rows, weekly, week)))
 elif not any(sec["focus"] for sec in sections):
@@ -229,16 +236,14 @@ if SHOW_WEEKLY_GRID:
 ## 8. Zoom in on a few teams (interactive)
 One panel per team with **every game's opponent logo** on the line. The line is what that team allowed (or scored) each week; the gray dashed line is what that opponent normally produces in its other games, so a logo above the dashed line means a better-than-usual day. The faded logo past the last game is the **upcoming opponent**, drawn at what it normally produces.
 
-Type up to five teams (like `DET, SF`), or leave it blank to use the first teams from step 5 for the chosen position. `ZOOM_VIEW` picks whether those teams are read as defenses (points allowed) or offenses (points scored); the default follows step 5.
+Type up to five teams (like `DET, SF`), or leave it blank to use the first teams from step 5 for the chosen position.
 """),
     code('''
 #@title 8. Zoom in on a few teams
 ZOOM_POSITION = "RB" #@param ["QB", "RB", "WR", "TE", "K", "DST", "ALL"]
-ZOOM_VIEW = "same as step 5" #@param ["same as step 5", "defense: points allowed", "offense: points scored"]
 ZOOM_TEAMS = "" #@param {type:"string"}
-zmode = sections[0]["mode"] if ZOOM_VIEW.startswith("same") else ZOOM_VIEW.split(":")[0]
-zsec = next((sec for sec in sections if sec["mode"] == zmode), None)
-zt = [t.strip().upper() for t in ZOOM_TEAMS.split(",") if t.strip()] or ((zsec["focus"].get(ZOOM_POSITION) if zsec else None) or [])[:5]
+zmode = sections[0]["mode"]
+zt = [t.strip().upper() for t in ZOOM_TEAMS.split(",") if t.strip()] or (sections[0]["focus"].get(ZOOM_POSITION) or [])[:5]
 if not zt:
     print("Type some teams in ZOOM_TEAMS (for example DET, SF), or list players in step 5.")
 else:
