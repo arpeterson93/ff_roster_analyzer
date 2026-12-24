@@ -517,6 +517,79 @@ function distributionSvg(rows, leagueAvg, nameOf, allLogos = false) {
   return out + "</svg>";
 }
 
+// "Odd shapes": distributions whose SHAPE stands out from the other teams at the position - not just the best
+// or worst. Level is regressed out (a high median naturally lifts the floor), so what is left is shape:
+//  - high floor / low ceiling: nearly every game is on one side of the LEAGUE average (at most ~15% below it /
+//    above it) AND the 10th / 90th-percentile game is unusually high / low for the team's level;
+//  - one big (or one awful) game dragging the mean away from the median;
+//  - a very wide or very tight middle 80% of games.
+// Each flag is a robust z-score against the other teams (median / MAD), so ~14 games per team can't fake much.
+function oddShapes(pos, mode, data, teams) {
+  const q = (s, p) => { const k = (s.length - 1) * p, lo = Math.floor(k); return s[lo] + (s[Math.min(lo + 1, s.length - 1)] - s[lo]) * (k - lo); };
+  const avg = (a) => a.reduce((x, y) => x + y, 0) / a.length;
+  const stats = [];
+  teams.forEach((t) => {
+    const pts = chartSeriesFor(t, pos, data, mode).points.filter((v) => v !== null && v !== undefined).slice().sort((a, b) => a - b);
+    if (pts.length < 8) return;
+    stats.push({ team: t, pts, n: pts.length, min: pts[0], max: pts[pts.length - 1], second: pts[pts.length - 2], med: q(pts, 0.5), p10: q(pts, 0.1), p90: q(pts, 0.9), q3: q(pts, 0.75), mean: avg(pts) });
+  });
+  if (stats.length < 8) return [];
+  const all = stats.flatMap((x) => x.pts).sort((a, b) => a - b);
+  const L = avg(all); // league average per team-week at this position
+  const sigma = (q(all, 0.75) - q(all, 0.25)) / 1.349 || Math.sqrt(avg(all.map((v) => (v - L) ** 2))) || 1;
+  const median = (a) => q(a.slice().sort((x, y) => x - y), 0.5);
+  const robustZ = (arr) => {
+    const m = median(arr);
+    const d = median(arr.map((v) => Math.abs(v - m))) * 1.4826 || Math.sqrt(avg(arr.map((v) => (v - m) ** 2))) || 1;
+    return arr.map((v) => (v - m) / d);
+  };
+  const resid = (ys, xs) => {
+    const mx = avg(xs), my = avg(ys);
+    let sxx = 0, sxy = 0;
+    xs.forEach((x, i) => { sxx += (x - mx) ** 2; sxy += (x - mx) * (ys[i] - my); });
+    const b = sxx ? sxy / sxx : 0;
+    return ys.map((y, i) => y - (my + b * (xs[i] - mx)));
+  };
+  const meds = stats.map((x) => x.med);
+  const zFloor = robustZ(resid(stats.map((x) => x.p10), meds));
+  const zCeil = robustZ(resid(stats.map((x) => x.p90), meds));
+  const zWidth = robustZ(resid(stats.map((x) => x.p90 - x.p10), meds));
+  const zSkew = robustZ(stats.map((x) => (x.mean - x.med) / sigma));
+  const out = [];
+  stats.forEach((x, i) => {
+    const below = x.pts.filter((v) => v < L).length, above = x.pts.filter((v) => v > L).length;
+    const tags = [];
+    // Floor / ceiling are judged against the LEAGUE average: at most ~15% of the games on the wrong side of it,
+    // and a floor / ceiling that is also unusual for the team's level (so it isn't just "best" or "worst").
+    const few = Math.max(1, Math.floor(0.15 * x.n));
+    if (zFloor[i] >= 1 && below <= few)
+      tags.push({ label: "High floor", z: zFloor[i], text: `only ${below} of ${x.n} games below the league avg (${fmt(L, 1)}); worst game ${fmt(x.min, 1)}` });
+    if (zCeil[i] <= -1 && above <= few)
+      tags.push({ label: "Low ceiling", z: -zCeil[i], text: `only ${above} of ${x.n} games above the league avg (${fmt(L, 1)}); best game ${fmt(x.max, 1)}` });
+    if (zSkew[i] >= 1.6 && x.max - x.q3 >= sigma)
+      tags.push({ label: "One big game", z: zSkew[i], text: `mean ${fmt(x.mean, 1)} vs median ${fmt(x.med, 1)}: top game ${fmt(x.max, 1)} (next best ${fmt(x.second, 1)})` });
+    if (zSkew[i] <= -1.6 && x.p10 - x.min >= sigma)
+      tags.push({ label: "One awful game", z: -zSkew[i], text: `mean ${fmt(x.mean, 1)} vs median ${fmt(x.med, 1)}: worst game ${fmt(x.min, 1)}` });
+    if (zWidth[i] >= 1.8)
+      tags.push({ label: "Boom or bust", z: zWidth[i], text: `middle 80% of games spans ${fmt(x.p10, 1)} to ${fmt(x.p90, 1)}, far wider than other teams at this level` });
+    if (zWidth[i] <= -1.8)
+      tags.push({ label: "Very consistent", z: -zWidth[i], text: `middle 80% of games spans only ${fmt(x.p10, 1)} to ${fmt(x.p90, 1)}, far tighter than other teams at this level` });
+    if (tags.length) {
+      tags.sort((a, b) => b.z - a.z);
+      out.push({ team: x.team, score: tags[0].z, tags: tags.slice(0, 2) });
+    }
+  });
+  return out.sort((a, b) => b.score - a.score).slice(0, 5);
+}
+
+function oddShapesHtml(items, cardBg) {
+  if (!items.length) return "";
+  const rows = items
+    .map((it) => `<li><button type="button" class="odd-item" data-odd-team="${escapeHtml(it.team)}" title="Zoom in on ${escapeHtml(teamCode(it.team))}"><b style="color:${chartTeamColor(it.team, cardBg)}">${escapeHtml(teamCode(it.team))}</b>${it.tags.map((t) => `<span class="odd-tag">${escapeHtml(t.label)}</span>`).join("")}<span class="odd-text">${it.tags.map((t) => escapeHtml(t.text)).join(" &middot; ")}</span><span class="odd-go">Zoom &rarr;</span></button></li>`)
+    .join("");
+  return `<div class="odd-shapes"><div class="odd-head"><strong>Odd shapes</strong> <span class="muted small">distributions that stand out from the other teams at this position by shape, not by being best or worst. Tap one to zoom in.</span></div><ul>${rows}</ul></div>`;
+}
+
 // Zoom view for PA Compare: one panel per team (a few at a time) - points each week as a line with the
 // opponent's logo on every game, against what that opponent usually produces (dashed gray). The faded logo
 // past the last game is the upcoming opponent, drawn at what it normally produces. Hand-built SVG.
@@ -974,6 +1047,7 @@ export function renderMatchups(container, data) {
       const colorMap = isSvgStyle
         ? new Map(chosen.map((t) => [t, chartTeamColor(t, cardBg)]))
         : assignTeamColors(chosen, cardBg);
+      const oddHtml = oddShapesHtml(oddShapes(pos, mode, data, teams), cardBg);
       const chips = teams
         .map((t) => {
           const on = compareTeams.has(t);
@@ -1003,13 +1077,23 @@ export function renderMatchups(container, data) {
             : distributionSvg(rows, chartSeriesFor("", pos, data, mode).leagueAvg, teamCode, logosSelect.value === "all"))
           : `<p class="muted small">Pick one or more teams above.</p>`;
       }
-      wrap.innerHTML = `<div class="player-picker">${chips}</div>${isSvgStyle ? distHtml : `<div class="matchups-chart" style="position:relative;height:320px"><canvas id="matchups-chart-canvas"></canvas></div>`}${compareTableHtml(chosen, pos, data, mode)}`;
+      wrap.innerHTML = `<div class="player-picker">${chips}</div>${oddHtml}${isSvgStyle ? distHtml : `<div class="matchups-chart" style="position:relative;height:320px"><canvas id="matchups-chart-canvas"></canvas></div>`}${compareTableHtml(chosen, pos, data, mode)}`;
       wrap.querySelectorAll("[data-compare-team]").forEach((b) =>
         b.addEventListener("click", () => {
           const t = b.dataset.compareTeam;
           if (compareTeams.has(t)) compareTeams.delete(t);
           else compareTeams.add(t);
           draw();
+        })
+      );
+      wrap.querySelectorAll("[data-odd-team]").forEach((b) =>
+        b.addEventListener("click", () => {
+          // Jump to the zoomed view of just that team (the chips above bring the others back).
+          compareTeams.clear();
+          compareTeams.add(b.dataset.oddTeam);
+          cstyleSelect.value = "zoom";
+          draw();
+          wrap.querySelector("svg")?.scrollIntoView({ behavior: "smooth", block: "start" });
         })
       );
       const canvas = wrap.querySelector("#matchups-chart-canvas");
