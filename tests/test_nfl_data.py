@@ -1,7 +1,9 @@
 from datetime import date, datetime, timezone
 
 import polars as pl
+import pytest
 
+from ingest import nfl_data
 from ingest.nfl_data import (
     game_context_from_schedule,
     game_final_by_team_week,
@@ -244,3 +246,46 @@ def test_load_schedules_falls_back_to_csv_when_parquet_404s(monkeypatch):
     monkeypatch.setattr(nd.requests, "get", lambda *a, **k: Resp())
     df = nd.load_schedules(2026)
     assert df["game_id"].to_list() == ["b"] and df["roof"].to_list() == ["dome"]
+
+
+# ---- reference tables: retry a flaky download, fall back to the cached copy ---------------------------------
+
+def _ids_frame():
+    return pl.DataFrame({"gsis_id": ["00-1"], "team": ["KC"]})
+
+
+def test_reference_load_retries_a_transient_failure(tmp_path, monkeypatch):
+    monkeypatch.setattr(nfl_data.time, "sleep", lambda s: None)
+    calls = []
+
+    def flaky():
+        calls.append(1)
+        if len(calls) < 3:
+            raise ConnectionError("503 Backend.max_conn reached")
+        return _ids_frame()
+
+    df = nfl_data._load_reference(tmp_path / "ids.parquet", flaky)
+    assert len(calls) == 3 and df.height == 1
+    assert (tmp_path / "ids.parquet").exists()  # the good download is cached
+
+
+def test_reference_load_uses_a_stale_cache_when_every_attempt_fails(tmp_path, monkeypatch):
+    monkeypatch.setattr(nfl_data.time, "sleep", lambda s: None)
+    monkeypatch.setattr(nfl_data, "CURRENT_SEASON_TTL", 0)  # the CI setting: never "fresh", always re-download
+    path = tmp_path / "ids.parquet"
+    _ids_frame().write_parquet(path)
+
+    def down():
+        raise ConnectionError("503")
+
+    assert nfl_data._load_reference(path, down).height == 1
+
+
+def test_reference_load_raises_when_it_fails_and_nothing_is_cached(tmp_path, monkeypatch):
+    monkeypatch.setattr(nfl_data.time, "sleep", lambda s: None)
+
+    def down():
+        raise ConnectionError("503")
+
+    with pytest.raises(ConnectionError):
+        nfl_data._load_reference(tmp_path / "missing.parquet", down)

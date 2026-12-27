@@ -329,25 +329,41 @@ def rosters_weekly(seasons: int | list[int], current_season: int | None = None) 
     return _normalize_team_columns(df, ["team"])
 
 
+_FETCH_ATTEMPTS = 4
+_FETCH_BASE_DELAY = 3.0  # seconds; doubles each retry (3, 6, 12)
+
+
+def _load_reference(path: Path, loader) -> pl.DataFrame:
+    """A reference table that barely changes (player ids / bios), cached in `path`. With the TTL at 0 (CI) it is
+    re-downloaded every run, so one GitHub 503 ("Backend.max_conn reached") used to kill the whole run. Retry with
+    backoff; if every attempt fails, fall back to a cached copy of any age, and only raise when there is none."""
+    if path.exists() and (time.time() - path.stat().st_mtime) < CURRENT_SEASON_TTL:
+        return pl.read_parquet(path)
+    last: Exception | None = None
+    for attempt in range(_FETCH_ATTEMPTS):
+        try:
+            df = loader()
+            df.write_parquet(path)
+            return df
+        except (ConnectionError, requests.RequestException) as exc:
+            last = exc
+            if attempt < _FETCH_ATTEMPTS - 1:
+                time.sleep(_FETCH_BASE_DELAY * 2**attempt)
+    if path.exists():
+        print(f"warning: could not refresh {path.name} ({last}); using the cached copy")
+        return pl.read_parquet(path)
+    raise last
+
+
 def playerids() -> pl.DataFrame:
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
-    path = CACHE_DIR / "playerids.parquet"
-    if path.exists() and (time.time() - path.stat().st_mtime) < CURRENT_SEASON_TTL:
-        df = pl.read_parquet(path)
-    else:
-        df = nfl.load_ff_playerids()
-        df.write_parquet(path)
+    df = _load_reference(CACHE_DIR / "playerids.parquet", lambda: nfl.load_ff_playerids())
     return _normalize_team_columns(df, ["team"])
 
 
 def players() -> pl.DataFrame:
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
-    path = CACHE_DIR / "players.parquet"
-    if path.exists() and (time.time() - path.stat().st_mtime) < CURRENT_SEASON_TTL:
-        df = pl.read_parquet(path)
-    else:
-        df = nfl.load_players()
-        df.write_parquet(path)
+    df = _load_reference(CACHE_DIR / "players.parquet", lambda: nfl.load_players())
     return _normalize_team_columns(df, ["team"] if "team" in df.columns else [])
 
 
