@@ -35,6 +35,7 @@ python fpa_by_position.py
 | `--view offense` | Interactive views from the offense side (points your players' teams score) instead of the defense they face |
 | `--focus SF,DET` | Add teams by hand to every position's views (read as defenses in the default view) |
 | `--focus-defense PHI,DAL` / `--focus-offense SF,DET` | Name the extra teams as **defenses** (charted directly) or as **offenses** (teams your players are on: each becomes the defense it faces this week) |
+| `--only-last-games 6` | The distribution chart and the compare table under it use only each team's last 6 **games** (not weeks, so a bye doesn't shorten anyone's window); default the whole season |
 | `--zoom DET,SF:WR` | Add a zoomed-in chart with every opponent's logo |
 | `--logos all` / `extremes` | Distribution chart: a logo on every game (default), or only on each team's best and worst game (more compact) |
 | `--views-html views.html` | Write the interactive page (needs `pip install plotly`) |

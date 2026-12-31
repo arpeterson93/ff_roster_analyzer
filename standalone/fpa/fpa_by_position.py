@@ -1373,15 +1373,29 @@ def _rgba(hex_color: str, alpha: float) -> str:
     return f"rgba({int(h[0:2], 16)},{int(h[2:4], 16)},{int(h[4:6], 16)},{alpha})"
 
 
-def mode_label(mode: str, pos: str) -> str:
+def mode_label(mode: str, pos: str, window: int = 0) -> str:
     if mode == "defense":
-        return f"{pos}: fantasy points allowed by defense" if pos != "DST" else "D/ST: D/ST points scored against each offense"
-    return f"{pos}: fantasy points scored by offense" if pos != "DST" else "D/ST: D/ST points scored by each defense"
+        base = f"{pos}: fantasy points allowed by defense" if pos != "DST" else "D/ST: D/ST points scored against each offense"
+    else:
+        base = f"{pos}: fantasy points scored by offense" if pos != "DST" else "D/ST: D/ST points scored by each defense"
+    return base + (f" (last {window} games)" if window else "")
+
+
+def limit_weekly(weekly: pl.DataFrame, n: int | None, mode: str = "defense") -> pl.DataFrame:
+    """Keep only each team's last `n` GAMES (not weeks, so a bye doesn't shorten anyone's window); n of 0/None keeps the
+    whole season. A team's games are the distinct weeks it appears in: as the defense in the defense view, as the
+    offense in the offense view. What each opponent "usually produces" (opp_avg / team_avg) stays season-long."""
+    if not n or n <= 0:
+        return weekly
+    col = "team" if mode == "defense" else "opponent"
+    games = weekly.select([col, "week"]).unique()
+    keep = games.with_columns(pl.col("week").rank("ordinal", descending=True).over(col).alias("_recent")).filter(pl.col("_recent") <= n).select([col, "week"])
+    return weekly.join(keep, on=[col, "week"], how="semi")
 
 
 # ---- Interactive chart 1: the distribution (one row per team) ---------------
 def distribution_figure(weekly: pl.DataFrame, sched: pl.DataFrame, pos: str, teams: list[str], mode: str = "defense",
-                        week: int | None = None, title: str | None = None, width: int = 1000, logo_dots: bool = True):
+                        week: int | None = None, title: str | None = None, width: int = 1000, logo_dots: bool = True, window: int = 0):
     """One row per team on a shared points axis: every game is the opposing team's logo (logo_dots=False: plain dots,
     with logos only on the best and worst game), the box = middle half of games, thick tick = median, diamond = mean,
     thin line = min to max, dotted line = league average. A small star marks each team's most recent game. At the
@@ -1538,7 +1552,7 @@ def distribution_figure(weekly: pl.DataFrame, sched: pl.DataFrame, pos: str, tea
     annos += [dict(xref="paper", xanchor="center", x=(plot_w + 38) / plot_w, y=-40, text="<b>Last</b>", showarrow=False, font=dict(size=11)),
               dict(xref="paper", xanchor="center", x=(plot_w + 98) / plot_w, y=-40, text="<b>Next</b>", showarrow=False, font=dict(size=11))]
     fig.update_layout(
-        title=dict(text=title or mode_label(mode, pos), x=0.01, font=dict(size=18)),
+        title=dict(text=title or mode_label(mode, pos, window), x=0.01, font=dict(size=18)),
         width=width, height=height, margin=dict(l=l_m, r=r_m, t=t_m, b=b_m), plot_bgcolor="white", showlegend=False,
         shapes=shapes, annotations=annos, images=images, hovermode="closest",
         xaxis=dict(range=[lo, x_max], tickmode="array", tickvals=list(range(int(lo), int(hi) + 1, step)), showgrid=True, gridcolor="#e5e5e5",
@@ -1551,7 +1565,7 @@ def distribution_figure(weekly: pl.DataFrame, sched: pl.DataFrame, pos: str, tea
 
 # ---- Interactive chart 2: zoom in on a few teams (a logo on every game) ------
 def zoom_figure(weekly: pl.DataFrame, sched: pl.DataFrame, pos: str, teams: list[str], mode: str = "defense",
-                week: int | None = None, width: int = 1000, row_height: int = 330):
+                week: int | None = None, width: int = 1000, row_height: int = 330, window: int = 0):
     """One panel per team: points each week (team color) against what that week's opponent usually produces (gray
     dashed), with the opponent's logo on every game. The hollow logo past the last game is the upcoming opponent,
     drawn at what that opponent normally produces. Hover for the numbers. Needs plotly."""
@@ -1606,7 +1620,7 @@ def zoom_figure(weekly: pl.DataFrame, sched: pl.DataFrame, pos: str, teams: list
         fig.update_xaxes(range=[wk_lo - 0.8, wk_hi + 1.2], tickmode="linear", dtick=1, showgrid=True, gridcolor="#eee", row=i, col=1,
                          title="Week" if i == n else None)
         fig.update_yaxes(range=[y_lo, y_hi], showgrid=True, gridcolor="#eee", zeroline=False, title="Fantasy points", row=i, col=1)
-    fig.update_layout(title=dict(text=f"{mode_label(mode, pos)} - zoomed in (hollow logo = upcoming opponent, at what it usually produces)", x=0.01, font=dict(size=16)),
+    fig.update_layout(title=dict(text=f"{mode_label(mode, pos, window)} - zoomed in (hollow logo = upcoming opponent, at what it usually produces)", x=0.01, font=dict(size=16)),
                       width=width, height=row_height * n + 60, margin=dict(l=l_m, r=r_m, t=80, b=50), plot_bgcolor="white",
                       legend=dict(orientation="h", y=1.0 + 30 / (row_height * n), x=0.01))
     return fig
@@ -1662,7 +1676,7 @@ def my_players_html(rows: list[dict], weekly: pl.DataFrame, week: int | None) ->
 
 
 def compare_table_html(weekly: pl.DataFrame, sched: pl.DataFrame, pos: str, teams: list[str], mode: str = "defense",
-                       week: int | None = None, mine: list[dict] | None = None, last: int = 3) -> str:
+                       week: int | None = None, mine: list[dict] | None = None, last: int = 3, window: int = 0) -> str:
     """Side-by-side numbers for a few teams at one position (the site's PA Compare table): this week's matchup
     (with your players in it), rank, average, median, last-N average, high, low, and +/-."""
     week = week if week is not None else upcoming_week(sched)
@@ -1699,11 +1713,11 @@ def compare_table_html(weekly: pl.DataFrame, sched: pl.DataFrame, pos: str, team
     who_col = "Defense" if mode == "defense" and pos != "DST" else "Offense" if mode == "defense" else "Team"
     head = (f"<tr><th>{who_col}</th><th>Wk {week} game</th><th title='1 = most points'>Rank</th><th>Avg</th><th>Med</th><th>L{last}</th>"
             "<th>High</th><th>Low</th><th title='What the opponents this team faced normally produce at the position, in their other games'>Opp avg</th><th title='Average of (points - what that opponent usually does)'>+/-</th><th title='1 = highest +/-'>+/- Rk</th></tr>")
-    return _HTML_CSS + (f'<div class="fpa-wrap"><h3>{mode_label(mode, pos)}</h3><table class="fpa-table"><thead>{head}</thead>'
+    return _HTML_CSS + (f'<div class="fpa-wrap"><h3>{mode_label(mode, pos, window)}</h3><table class="fpa-table"><thead>{head}</thead>'
                         f'<tbody>{"".join(body)}</tbody></table></div>')
 
 
-def weekly_grid_html(weekly: pl.DataFrame, pos: str, mode: str = "defense", teams: list[str] | None = None) -> str:
+def weekly_grid_html(weekly: pl.DataFrame, pos: str, mode: str = "defense", teams: list[str] | None = None, window: int = 0) -> str:
     """Every team by every week (the site's PA by Week): points with the opponent's logo, shaded green (more) to
     red (fewer). Restrict to a few teams with `teams`."""
     col = "team" if mode == "defense" else "opponent"
@@ -1724,14 +1738,15 @@ def weekly_grid_html(weekly: pl.DataFrame, pos: str, mode: str = "defense", team
             cells.append("<td></td>" if x is None else f"<td{_heat(x['points'], lo, hi)} title='Wk {w} vs {x['opp']}'>{x['points']:.1f}<br>{_logo_img(x['opp'], 14)}</td>")
         body.append(f"<tr><td class='team'><b style='color:{team_line_color(t)}'>{t}</b></td><td>{st[t]['avg']:.1f}</td>{''.join(cells)}</tr>")
     head = "<tr><th>Team</th><th>Avg</th>" + "".join(f"<th>{w}</th>" for w in all_weeks) + "</tr>"
-    return _HTML_CSS + (f'<div class="fpa-wrap"><h3>{mode_label(mode, pos)}, by week</h3><table class="fpa-table"><thead>{head}</thead>'
+    return _HTML_CSS + (f'<div class="fpa-wrap"><h3>{mode_label(mode, pos, window)}, by week</h3><table class="fpa-table"><thead>{head}</thead>'
                         f'<tbody>{"".join(body)}</tbody></table></div>')
 
 
-def views_document(weekly, sched, positions, mine_rows, sections, week, zoom_spec=None, logo_dots: bool = True) -> str:
+def views_document(weekly, sched, positions, mine_rows, sections, week, zoom_spec=None, logo_dots: bool = True, window: int = 0) -> str:
     """One self-contained HTML page: your players, then for each view in `sections` (see build_sections) and position
     the distribution chart with the compare table beneath it, and a zoomed-in view for up to five teams. A section with
-    no focus charts every team. `zoom_spec` = (teams, position) adds a zoom."""
+    no focus charts every team. `zoom_spec` = (teams, position) adds a zoom. `window` = N limits the distribution chart and
+    the compare table under it to each team's last N games (0 = the whole season); the zoom stays on the season."""
     parts = ["<!doctype html><meta charset='utf-8'><title>Fantasy points allowed - this week</title><body style='background:#fff;font-family:system-ui,sans-serif'>"]
     first = [True]
 
@@ -1745,15 +1760,16 @@ def views_document(weekly, sched, positions, mine_rows, sections, week, zoom_spe
     have = set(weekly["position"].unique().to_list())
     for sec in sections:
         mode, focus = sec["mode"], sec["focus"]
+        wk = limit_weekly(weekly, window, mode)
         for pos in positions:
             if pos not in have:
                 continue
-            teams = focus.get(pos) if focus else all_teams(weekly, pos, mode)
+            teams = focus.get(pos) if focus else all_teams(wk, pos, mode)
             if not teams:
                 continue
-            parts.append(fig_html(distribution_figure(weekly, sched, pos, teams, mode, week, logo_dots=logo_dots)))
+            parts.append(fig_html(distribution_figure(wk, sched, pos, teams, mode, week, logo_dots=logo_dots, window=window)))
             if focus:  # like the site: the numbers (and your players) sit right under the chart; skipped for all 32 teams
-                parts.append(compare_table_html(weekly, sched, pos, teams, mode, week, mine_rows or None))
+                parts.append(compare_table_html(wk, sched, pos, teams, mode, week, mine_rows or None, window=window))
             if focus and len(teams) <= 5:
                 parts.append(fig_html(zoom_figure(weekly, sched, pos, teams, mode, week)))
     if zoom_spec:
@@ -1799,6 +1815,8 @@ def main() -> int:
     ap.add_argument("--focus", metavar="TEAMS", help="extra teams to add to every position's views, e.g. SF,DET (read as defenses in the defense view, offenses in the offense view)")
     ap.add_argument("--focus-defense", metavar="TEAMS", help="extra DEFENSES by name, e.g. PHI,DAL (in the offense view each becomes the offense it faces this week)")
     ap.add_argument("--focus-offense", metavar="TEAMS", help="extra OFFENSES by name (teams your players are on), e.g. SF,DET: in the defense view each becomes the defense it faces this week")
+    ap.add_argument("--only-last-games", type=int, default=0, metavar="N",
+                    help="distribution chart + compare table: use only each team's last N games (games, not weeks, so a bye doesn't shorten anyone's window); default the whole season")
     ap.add_argument("--zoom", metavar="TEAMS:POS", help="add a zoomed-in chart with every opponent's logo, e.g. DET,SF:WR")
     ap.add_argument("--logos", choices=["all", "extremes"], default="all",
                     help="distribution chart: a logo on every game (default) or only on each team's best and worst game")
@@ -1895,7 +1913,7 @@ def main() -> int:
             if zp.strip().upper() not in POSITIONS:
                 ap.error(f"--zoom expects TEAMS:POS with POS one of {', '.join(POSITIONS)}")
         try:
-            Path(a.views_html).write_text(views_document(weekly, sched, positions, rows, sections, week, zoom, a.logos == "all"), encoding="utf-8")
+            Path(a.views_html).write_text(views_document(weekly, sched, positions, rows, sections, week, zoom, a.logos == "all", a.only_last_games), encoding="utf-8")
         except ImportError:
             print("The interactive page needs plotly: pip install plotly", file=sys.stderr)
             return 1

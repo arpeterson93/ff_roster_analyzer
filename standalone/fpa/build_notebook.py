@@ -137,6 +137,9 @@ Two ways to give it your players (or use both):
 
 **View**: *defense: points allowed* looks at the defense each of your players faces (the usual start/sit question). *offense: points scored* looks at your players' own teams instead.
 
+### Only the last few games (`LAST_GAMES`)
+Slide `LAST_GAMES` to look at just each team's **last N games** instead of the whole season (0 = the whole season). It counts **games, not weeks**, so a team coming off a bye still gets exactly N games, the same as everyone else. It applies to the **distribution chart and the compare table under it** in step 6 (the league average is rebuilt from those same games); everything else (the zoom, weekly grid and season summary) stays on the whole season. Careful with very small numbers: three or four games is a thin sample.
+
 ### Adding teams by hand (the two `EXTRA_` boxes)
 You can add teams yourself, with or without any players listed. The charts always show **fantasy points allowed by the defense**; the two boxes are just two ways of naming the defenses you want to see:
 - **`EXTRA_DEFENSES`**: type the **defenses** themselves. `PHI, DAL` charts the Eagles' and Cowboys' defenses.
@@ -165,6 +168,7 @@ VIEW = "defense: points allowed" #@param ["defense: points allowed", "offense: p
 ROSTER_SOURCE = "paste my players above" #@param ["paste my players above", "also read my public ESPN league"]
 ROSTER_LEAGUE_ID = 0 #@param {type:"integer"}  # the number after leagueId= in your ESPN league address
 ROSTER_TEAM_ID = 0 #@param {type:"integer"}  # the number after teamId= when you open your team; 0 = list the teams
+LAST_GAMES = 0 #@param {type:"slider", min:0, max:17, step:1}  # 0 = the whole season; otherwise only each team's last N games (games, not weeks, so byes don't matter)
 EXTRA_DEFENSES = "" #@param {type:"string"}  # defenses to chart, e.g. PHI, DAL
 EXTRA_OFFENSES = "" #@param {type:"string"}  # offenses (your players' teams): adds the defense each faces this week, e.g. SF, DET
 
@@ -187,6 +191,9 @@ mine_rows = my_matchups(mine, sched, week) if mine else []
 sections = build_sections(mine, sched, week, view, split(EXTRA_DEFENSES), split(EXTRA_OFFENSES), positions)
 for note in sections[0]["notes"]:
     print("  note:", note)
+window = int(LAST_GAMES)
+if window:
+    print(f"The distribution chart and compare table (step 6) use only each team's last {window} games.")
 if mine_rows:
     display(HTML(my_players_html(mine_rows, weekly, week)))
 elif not any(sec["focus"] for sec in sections):
@@ -209,13 +216,14 @@ ALL_TEAMS = False #@param {type:"boolean"}
 SHOW_TABLE = True #@param {type:"boolean"}
 for sec in sections:
     mode, focus = sec["mode"], sec["focus"]
+    wk = limit_weekly(weekly, window, mode)
     for pos in positions:
-        tl = all_teams(weekly, pos, mode) if (ALL_TEAMS or not focus) else focus.get(pos)
+        tl = all_teams(wk, pos, mode) if (ALL_TEAMS or not focus) else focus.get(pos)
         if not tl:
             continue
-        distribution_figure(weekly, sched, pos, tl, mode, week, logo_dots=LOGOS.startswith("every")).show()
+        distribution_figure(wk, sched, pos, tl, mode, week, logo_dots=LOGOS.startswith("every"), window=window).show()
         if SHOW_TABLE and focus and not ALL_TEAMS:
-            display(HTML(compare_table_html(weekly, sched, pos, tl, mode, week, mine_rows or None, last or 3)))
+            display(HTML(compare_table_html(wk, sched, pos, tl, mode, week, mine_rows or None, last or 3, window=window)))
 ''', form=True),
     md("""
 ## 7. Every week, team by team

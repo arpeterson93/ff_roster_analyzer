@@ -305,20 +305,24 @@ function paByWeekTable(byPositionForPos, sortState, clickable = true) {
 
 // Stats + this-week matchup rows for the PA Compare table, one per selected team.
 // Rank: 1 = most points allowed (softest) / scored (offense side) among every team at the position.
-function compareTableHtml(chosen, pos, data, mode) {
+function compareTableHtml(chosen, pos, data, mode, lastN = 0) {
   if (!chosen.length) return "";
   // Team abbreviations take the team color when it reads on the card (else its secondary), like the chart labels.
   const cardBg = getComputedStyle(document.documentElement).getPropertyValue("--card").trim() || "#ffffff";
   const all = chartSeriesFor("", pos, data, mode).teams;
+  const leagueW = lastN > 0 ? chartSeriesFor("", pos, data, mode, lastN).leagueAvg : null;
   const stat = (t) => {
-    const s = chartSeriesFor(t, pos, data, mode);
+    const s = chartSeriesFor(t, pos, data, mode, lastN);
     const v = s.points.filter((x) => x !== null && x !== undefined);
     const avg = v.length ? v.reduce((a, b) => a + b, 0) / v.length : null;
     const sorted = v.slice().sort((a, b) => a - b);
     const med = sorted.length ? (sorted.length % 2 ? sorted[(sorted.length - 1) / 2] : (sorted[sorted.length / 2 - 1] + sorted[sorted.length / 2]) / 2) : null;
     const last3 = v.slice(-3);
     const l3 = last3.length ? last3.reduce((a, b) => a + b, 0) / last3.length : null;
-    return { avg, med, l3, max: sorted.length ? sorted[sorted.length - 1] : null, min: sorted.length ? sorted[0] : null };
+    // In a game window the opponent baseline comes from the window's own games (the season-long numbers would mix eras).
+    const oa = s.oppAvg.filter((x, i) => x !== null && x !== undefined && s.points[i] !== null && s.points[i] !== undefined);
+    const oppMean = lastN > 0 && oa.length ? oa.reduce((a, b) => a + b, 0) / oa.length : null;
+    return { avg, med, l3, max: sorted.length ? sorted[sorted.length - 1] : null, min: sorted.length ? sorted[0] : null, oppMean };
   };
   const stats = new Map(all.map((t) => [t, stat(t)]));
   const ranked = all.filter((t) => stats.get(t).avg !== null).sort((a, b) => stats.get(b).avg - stats.get(a).avg);
@@ -363,10 +367,11 @@ function compareTableHtml(chosen, pos, data, mode) {
         const who = pl ? escapeHtml(pl.name) : `<span class="muted">-</span>`;
         matchup = `${away ? "@" : "vs"} ${escapeHtml(teamCode(opp))}: ${who}`;
       }
-      const f = offense ? null : factors[t];
-      const factor = f ? (f.pa_factor ?? 1) : null;
+      let f = offense ? null : factors[t];
+      if (lastN > 0 && f) f = st.oppMean !== null && leagueW !== null ? { opp_avg_excl: st.oppMean, pa_factor: leagueW / st.oppMean } : { opp_avg_excl: null, pa_factor: null };
+      const factor = f ? (lastN > 0 ? f.pa_factor : (f.pa_factor ?? 1)) : null;
       const adj = factor !== null && st.avg !== null ? st.avg * factor : null;
-      const diff = f && st.avg !== null ? st.avg - (f.opp_avg_excl ?? 0) : null;
+      const diff = f && st.avg !== null && (lastN === 0 || f.opp_avg_excl !== null) ? st.avg - (f.opp_avg_excl ?? 0) : null;
       const c = (v, d = 1) => `<td class="cell-center">${v === null || v === undefined ? "-" : fmt(v, d)}</td>`;
       // Full-precision baseline and +/- for tools that restyle the table (e.g. tools/pa_distribution_images.py).
       const oppAvgAttr = f && f.opp_avg_excl !== null && f.opp_avg_excl !== undefined ? f.opp_avg_excl : "";
@@ -529,12 +534,12 @@ function distributionSvg(rows, leagueAvg, nameOf, allLogos = false) {
 //  - one big (or one awful) game dragging the mean away from the median;
 //  - a very wide or very tight middle 80% of games.
 // Each flag is a robust z-score against the other teams (median / MAD), so ~14 games per team can't fake much.
-function oddShapes(pos, mode, data, teams) {
+function oddShapes(pos, mode, data, teams, lastN = 0) {
   const q = (s, p) => { const k = (s.length - 1) * p, lo = Math.floor(k); return s[lo] + (s[Math.min(lo + 1, s.length - 1)] - s[lo]) * (k - lo); };
   const avg = (a) => a.reduce((x, y) => x + y, 0) / a.length;
   const stats = [];
   teams.forEach((t) => {
-    const pts = chartSeriesFor(t, pos, data, mode).points.filter((v) => v !== null && v !== undefined).slice().sort((a, b) => a - b);
+    const pts = chartSeriesFor(t, pos, data, mode, lastN).points.filter((v) => v !== null && v !== undefined).slice().sort((a, b) => a - b);
     if (pts.length < 8) return;
     stats.push({ team: t, pts, n: pts.length, min: pts[0], max: pts[pts.length - 1], second: pts[pts.length - 2], med: q(pts, 0.5), p10: q(pts, 0.1), p90: q(pts, 0.9), q3: q(pts, 0.75), mean: avg(pts) });
   });
@@ -669,7 +674,17 @@ function presetCompareTeams(pos, mode, data) {
 // Week table's "Opp Avg" - a defense never gets graded against its own game).
 // A unit's weekly output at the position is read off the same rows: it is
 // every entry across all defenses whose `opponent` is that unit.
-function chartSeriesFor(team, position, data, mode = "defense") {
+// Index where the last `n` played games (entries with points) begin; 0 when fewer than n were played.
+function firstOfLastN(points, n) {
+  const idx = [];
+  points.forEach((v, i) => { if (v !== null && v !== undefined) idx.push(i); });
+  return idx.length > n ? idx[idx.length - n] : 0;
+}
+
+// lastN > 0 limits everything to each team's last N GAMES (not weeks, so a bye doesn't shorten anyone's window): the
+// team's series, and the league average (built from every team's own last N games). Entries after the last played
+// game (the upcoming opponent) stay. oppAvg stays season-long: it is what that opponent usually produces.
+function chartSeriesFor(team, position, data, mode = "defense", lastN = 0) {
   const detail = position === ALL_POS ? allPositionsDetail(data) : (data.pointsAgainst || {})[position] || { current: {}, prior: {} };
   const hasCurrent = Object.values(detail.current || {}).some((weeks) => Object.keys(weeks).length > 0);
   const bySeason = hasCurrent ? detail.current : detail.prior || {};
@@ -678,11 +693,28 @@ function chartSeriesFor(team, position, data, mode = "defense") {
   // game played so far this season (every team, every week). The same number serves both views - a
   // league's average points scored equals its average points allowed.
   const played = [];
-  Object.values(bySeason).forEach((weeksMap) =>
-    Object.values(weeksMap).forEach((e) => {
-      if (e.points !== null && e.points !== undefined) played.push(e.points);
-    })
-  );
+  const lastNOf = (pairs) => (lastN > 0 ? pairs.sort((a, b) => a[0] - b[0]).slice(-lastN) : pairs);
+  const windowUnits = [];  // each team's own games (by the side being charted), for the windowed league average
+  if (lastN > 0 && mode === "offense") {
+    const byOff = {};
+    Object.values(bySeason).forEach((weeksMap) =>
+      Object.entries(weeksMap).forEach(([w, e]) => {
+        if (e.opponent && e.points !== null && e.points !== undefined) (byOff[e.opponent] = byOff[e.opponent] || []).push([Number(w), e.points]);
+      })
+    );
+    Object.values(byOff).forEach((pairs) => windowUnits.push(pairs));
+  } else if (lastN > 0) {
+    Object.values(bySeason).forEach((weeksMap) =>
+      windowUnits.push(Object.entries(weeksMap).filter(([, e]) => e.points !== null && e.points !== undefined).map(([w, e]) => [Number(w), e.points]))
+    );
+  }
+  if (lastN > 0) windowUnits.forEach((pairs) => lastNOf(pairs).forEach(([, v]) => played.push(v)));
+  else
+    Object.values(bySeason).forEach((weeksMap) =>
+      Object.values(weeksMap).forEach((e) => {
+        if (e.points !== null && e.points !== undefined) played.push(e.points);
+      })
+    );
   const leagueAvg = played.length ? played.reduce((a, b) => a + b, 0) / played.length : null;
   const unitWeeks = {};
   Object.values(bySeason).forEach((weeks) => {
@@ -703,6 +735,8 @@ function chartSeriesFor(team, position, data, mode = "defense") {
       });
     });
     rows.sort((a, b) => a.week - b.week);
+    const cutO = lastN > 0 ? firstOfLastN(rows.map((r) => r.points), lastN) : 0;
+    rows.splice(0, cutO);
     const defAvg = rows.map((r) => {
       const others = Object.entries(bySeason[r.defense] || {})
         .filter(([w, e]) => Number(w) !== r.week && e.points !== null && e.points !== undefined)
@@ -715,7 +749,8 @@ function chartSeriesFor(team, position, data, mode = "defense") {
     };
   }
   const mine = bySeason[team] || {};
-  const weeks = Object.keys(mine).map(Number).sort((a, b) => a - b);
+  let weeks = Object.keys(mine).map(Number).sort((a, b) => a - b);
+  if (lastN > 0) weeks = weeks.slice(firstOfLastN(weeks.map((w) => mine[w].points), lastN));
   const points = weeks.map((w) => mine[w].points);
   const opponents = weeks.map((w) => mine[w].opponent);
   const oppAvg = weeks.map((w, i) => {
@@ -919,6 +954,7 @@ export function renderMatchups(container, data) {
             <option value="extremes">Best &amp; worst game</option>
             <option value="all">Every game</option>
           </select></span>
+          <span class="filter-group" id="matchups-lastn-group"><label class="filter-label" for="matchups-lastn">Games</label><input type="range" id="matchups-lastn" min="3" max="17" step="1" value="17" style="width:9rem;vertical-align:middle" title="Limit the chart and tables to each team's last N games (games, not weeks, so a bye doesn't shorten anyone's window)"> <output id="matchups-lastn-out" class="small">All</output></span>
           <span class="filter-group"><label class="filter-label">Side</label><select id="matchups-chart-mode" title="Which side of the matchup to chart">
             <option value="defense">Defense: points allowed</option>
             <option value="offense">Offense: points scored</option>
@@ -988,6 +1024,9 @@ export function renderMatchups(container, data) {
   const cstyleGroup = container.querySelector("#matchups-cstyle-group");
   const logosSelect = container.querySelector("#matchups-logos");
   const logosGroup = container.querySelector("#matchups-logos-group");
+  const lastnGroup = container.querySelector("#matchups-lastn-group");
+  const lastnInput = container.querySelector("#matchups-lastn");
+  const lastnOut = container.querySelector("#matchups-lastn-out");
   const compareTeams = new Set(); // teams toggled onto the PA Compare chart
   let comparePresetKey = null; // position|side the current selection was last preset for
   let pendingChartTeam = null; // set by a table row's chart icon, consumed by the next chart draw
@@ -1014,6 +1053,7 @@ export function renderMatchups(container, data) {
     teamGroup.hidden = view === "compare";
     cstyleGroup.hidden = view !== "compare";
     logosGroup.hidden = view !== "compare" || cstyleSelect.value !== "dist";
+    lastnGroup.hidden = view !== "compare" || cstyleSelect.value !== "dist";
     schedWrap.hidden = view !== "schedule";
     basisWrap.hidden = view !== "position";
     typeWrap.hidden = view !== "position";
@@ -1030,7 +1070,19 @@ export function renderMatchups(container, data) {
       }
       [...compareTeams].forEach((t) => { if (!teams.includes(t)) compareTeams.delete(t); });
       const chosen = teams.filter((t) => compareTeams.has(t));
+      // Games slider: the most games any team has played at this position is its right end ("All"); anything less
+      // limits every chart and table below to each team's last N games.
+      const maxGames = Math.max(3, ...teams.map((t) => chartSeriesFor(t, pos, data, mode).points.filter((v) => v !== null && v !== undefined).length));
+      if (Number(lastnInput.max) !== maxGames) {
+        const wasAll = Number(lastnInput.value) >= Number(lastnInput.max);
+        lastnInput.max = String(maxGames);
+        lastnInput.value = String(wasAll ? maxGames : Math.min(Number(lastnInput.value), maxGames));
+      }
       const style = cstyleSelect.value;
+      // The slider belongs to the Distribution view only (its chart, the odd-shapes box and the table under it); Zoom and
+      // By week always use the whole season.
+      const lastN = style !== "dist" || Number(lastnInput.value) >= maxGames ? 0 : Number(lastnInput.value);
+      lastnOut.textContent = Number(lastnInput.value) >= maxGames ? "All" : `Last ${lastnInput.value}`;
       const isSvgStyle = style === "dist" || style === "zoom";
       help.textContent =
         (mode === "offense"
@@ -1052,7 +1104,9 @@ export function renderMatchups(container, data) {
       const colorMap = isSvgStyle
         ? new Map(chosen.map((t) => [t, chartTeamColor(t, cardBg)]))
         : assignTeamColors(chosen, cardBg);
-      const oddHtml = oddShapesHtml(oddShapes(pos, mode, data, teams), cardBg);
+      const oddHtml = lastN && lastN < 8
+        ? `<p class="muted small">Odd shapes needs at least 8 games per team - widen the Games slider.</p>`
+        : oddShapesHtml(oddShapes(pos, mode, data, teams, lastN), cardBg);
       const chips = teams
         .map((t) => {
           const on = compareTeams.has(t);
@@ -1063,7 +1117,7 @@ export function renderMatchups(container, data) {
       let distHtml = "";
       if (isSvgStyle) {
         const rows = chosen.map((t) => {
-          const sr = chartSeriesFor(t, pos, data, mode);
+          const sr = chartSeriesFor(t, pos, data, mode, lastN);
           const games = sr.weeks.map((w, i) => ({ week: w, opp: sr.opponents[i], points: sr.points[i], exp: sr.oppAvg[i] })).filter((g) => g.points !== null && g.points !== undefined);
           // Upcoming opponent: this week's entry (it has an opponent but no points yet); none = bye.
           const cwk = Number(data.meta?.current_week);
@@ -1079,10 +1133,10 @@ export function renderMatchups(container, data) {
         distHtml = rows.length
           ? (style === "zoom"
             ? zoomSvg(rows.filter((r) => r.games.length).slice(0, 5), teamCode)
-            : distributionSvg(rows, chartSeriesFor("", pos, data, mode).leagueAvg, teamCode, logosSelect.value === "all"))
+            : distributionSvg(rows, chartSeriesFor("", pos, data, mode, lastN).leagueAvg, teamCode, logosSelect.value === "all"))
           : `<p class="muted small">Pick one or more teams above.</p>`;
       }
-      wrap.innerHTML = `<div class="player-picker">${chips}</div>${oddHtml}${isSvgStyle ? distHtml : `<div class="matchups-chart" style="position:relative;height:320px"><canvas id="matchups-chart-canvas"></canvas></div>`}${compareTableHtml(chosen, pos, data, mode)}`;
+      wrap.innerHTML = `<div class="player-picker">${chips}</div>${oddHtml}${isSvgStyle ? distHtml : `<div class="matchups-chart" style="position:relative;height:320px"><canvas id="matchups-chart-canvas"></canvas></div>`}${compareTableHtml(chosen, pos, data, mode, lastN)}`;
       wrap.querySelectorAll("[data-compare-team]").forEach((b) =>
         b.addEventListener("click", () => {
           const t = b.dataset.compareTeam;
@@ -1103,8 +1157,8 @@ export function renderMatchups(container, data) {
       );
       const canvas = wrap.querySelector("#matchups-chart-canvas");
       if (canvas && window.Chart) {
-        const all = chosen.map((t) => ({ t, s: chartSeriesFor(t, pos, data, mode) }));
-        const base = chartSeriesFor("", pos, data, mode);
+        const all = chosen.map((t) => ({ t, s: chartSeriesFor(t, pos, data, mode, lastN) }));
+        const base = chartSeriesFor("", pos, data, mode, lastN);
         const weekSet = new Set();
         all.forEach(({ s: x }) => x.weeks.forEach((w) => weekSet.add(w)));
         // With nothing picked yet, still span the season so the league line shows.
@@ -1311,6 +1365,7 @@ export function renderMatchups(container, data) {
   chartModeSelect.addEventListener("change", draw);
   cstyleSelect.addEventListener("change", draw);
   logosSelect.addEventListener("change", draw);
+  lastnInput.addEventListener("input", draw);
   windowSelect.addEventListener("change", draw);
   schedPosSelect.addEventListener("change", draw);
   metricSelect.addEventListener("change", draw);
